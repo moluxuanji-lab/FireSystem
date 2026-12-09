@@ -293,7 +293,15 @@ WorkbenchPage {
             }
         }
         tabs.currentIndex = 2
-        Qt.callLater(page.reveal, verdictLabel)
+        // The selected failing case and its results change the layout. Wait for
+        // the result panel and Flickable extent to settle before positioning it.
+        revealResult.restart()
+    }
+
+    Timer {
+        id: revealResult
+        interval: 80
+        onTriggered: if (tabs.currentIndex === 2 && verdictLabel.visible) page.reveal(verdictLabel)
     }
 
     PageHeader { service:page.service; parentLabel:page.t("工程配置"); parentPage:"engineering"; pageTitle:page.t("验收工况") }

@@ -115,17 +115,28 @@ TestCase {
         verify(control(p,"scenarioFirstDifference").text.includes("400 ms"))
         compare(p.summary.pass,1); compare(p.summary.fail,1)
 
-        control(p,"scenarioSave").clicked(); verify(!p.dirty,p.notice)
         compare(svc.activeProjectDigest,baseDigest)
         compare(svc.virtualBench.connected,false)
         if (SettingsTestFactory.evidenceDir()) {
             wait(3350)
-            for (const dim of [[1280,780,"light"],[720,500,"dark"]]) {
-                svc.setTheme(dim[2]);win.width=dim[0];win.height=dim[1];wait(120)
-                p.reveal(control(p,"scenarioVerdict"));waitForRendering(win.contentItem)
-                grabImage(win.contentItem).save(SettingsTestFactory.evidenceDir()+"/casebook-result-"+dim[2]+".png")
+            for (const dim of [[1280,780,"light"],[720,500,"light"],[720,500,"dark"]]) {
+                svc.setTheme(dim[2]); win.width=dim[0]; win.height=dim[1]; waitForRendering(win.contentItem)
+                // Put the action back in view beforehand; never scroll to the result on the test's behalf.
+                p.reveal(control(p,"scenarioContextLabel"))
+                const top=control(p,"scenarioSummary")
+                tryVerify(()=>top.mapToItem(win.contentItem,0,0).y>0 && top.mapToItem(win.contentItem,0,0).y<win.height)
+                control(p,"scenarioRunAll").clicked()
+                const verdict=control(p,"scenarioVerdict"), first=control(p,"scenarioFirstDifference")
+                tryVerify(()=>{
+                    const v=verdict.mapToItem(win.contentItem,0,0).y, f=first.mapToItem(win.contentItem,0,0).y
+                    return v>52 && f+first.height<win.height
+                },1200,"Batch verdict and first difference should scroll into view at "+dim[0]+"×"+dim[1])
+                compare(verdict.text,"失败")
+                verify(first.text.includes("400 ms"))
+                grabImage(win.contentItem).save(SettingsTestFactory.evidenceDir()+"/casebook-result-"+dim[2]+"-"+dim[0]+".png")
             }
         }
+        control(p,"scenarioSave").clicked(); verify(!p.dirty,p.notice)
     }
 
     function test_reader() {
