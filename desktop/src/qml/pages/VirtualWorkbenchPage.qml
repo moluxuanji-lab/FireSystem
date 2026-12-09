@@ -22,24 +22,53 @@ WorkbenchPage {
     readonly property bool channelOpen:externalProvider?!!providers.canOpen:!!bench.canChannelOpen
     property string latest: ""
     property bool rejected:false
+    property bool auditWarning:false
     property url binaryFile
     function run(verb,data) {
         const useProvider=externalProvider&&["terminal","program","can","can-open","can-close","can-last","can-list"].includes(verb)
         const r=useProvider?service.registeredToolAction(verb,data||{}):service.virtualAction(verb,data||{})
         rejected=!r.ok
+        auditWarning=r.journalSaved===false
         latest=r.ok?(r.lines?r.lines.join("\n"):r.readbackSha256?"读回 SHA-256："+r.readbackSha256:"完成"):String(r.error)
         if(r.ok&&r.id!==undefined&&r.payload!==undefined)latest="CAN "+(r.extended?"扩展 ":"标准 ")+"0x"+Number(r.id).toString(16).toUpperCase()+" · "+r.payload
         if(verb==="terminal"&&r.ok&&r.lines)latest=r.lines.join("\n")
                 if(r.error==="project-submit-outcome-unknown")latest="未收到提交回执，工程可能已经生效。请重新连接后先读回，不要重复提交。"
         if(r.error==="project-accepted-readback-unconfirmed")latest="模拟控制器已确认收下工程，但读回未核实；请重新连接后先读取状态，不要重复提交。"
-        if(r.journalSaved===false)latest+=" · 审计未保存："+r.journalError
+        if(verb==="restore-defaults"&&r.ok)latest="已恢复已登记厂配并读回核对 · "+r.deviceReadbackSha256.slice(0,12)
+        if(auditWarning)latest+=" · 审计未保存："+r.journalError
         return r
     }
     function mode(){if(installedProvider)return "ok";return ["ok","failure","timeout","missing","cancel","unplug","lost-readback","lost-ack"][outcome.currentIndex]||"ok"}
     function fmt(r){return r.lines?r.lines.join("\n"):r.error||r.readbackSha256||"完成"}
     readonly property bool mismatch:!!bench.targetProject && service && (bench.targetProject!==service.activeOfflineProject.projectId || bench.targetDigest!==service.activeProjectDigest)
-    onRouteChanged:{latest="";rejected=false;if(outcome)outcome.currentIndex=0}
+    onRouteChanged:{latest="";rejected=false;auditWarning=false;if(outcome)outcome.currentIndex=0}
     PageHeader { service:page.service;parentLabel:page.route==="protocol"?"工程配置":"维护工作台";pageTitle:page.title }
+    component FactoryConfirm: Dialog {
+        id: confirm
+        required property string actionLabel
+        required property string detail
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width:Math.min(440,Math.max(240,parent?parent.width-32:440))
+        modal:true
+        focus:true
+        padding:20
+        closePolicy: Popup.CloseOnEscape
+        onOpened:cancelAction.forceActiveFocus()
+        background:Rectangle {radius:10;color:WorkbenchStyle.panel;border.color:WorkbenchStyle.line}
+        header:Text {text:confirm.title;color:WorkbenchStyle.ink;font.pixelSize:17;font.weight:Font.DemiBold
+            leftPadding:20;rightPadding:20;topPadding:18;bottomPadding:4;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        contentItem:Text {text:confirm.detail;color:WorkbenchStyle.ink;font.pixelSize:13;lineHeight:1.25
+            wrapMode:Text.WrapAnywhere;textFormat:Text.PlainText}
+        footer:RowLayout {
+            spacing:8
+            Item {Layout.fillWidth:true}
+            WorkbenchButton {id:cancelAction;objectName:"benchFactoryDialogCancel";text:"取消"
+                Layout.minimumWidth:100;Layout.bottomMargin:16;onClicked:confirm.reject()}
+            WorkbenchButton {objectName:"benchFactoryDialogCommit";text:confirm.actionLabel;primary:true
+                Layout.minimumWidth:100;Layout.rightMargin:20;Layout.bottomMargin:16;onClicked:confirm.accept()}
+        }
+    }
     SectionCard {
         visible:page.toolsPage;Layout.fillWidth:true;title:"维护工具来源";glyph:"network"
         WorkbenchComboBox {id:provider;objectName:"maintenanceProvider";Layout.fillWidth:true
@@ -70,7 +99,7 @@ WorkbenchPage {
             text:({verified:"已读回确认", rejected:"本次提交未接受",unknown:"提交结果未知：先重连读回，不要重复提交","accepted-unverified":"已接收，但读回未核实：先重连读回，不要重复提交","observed-empty":"已读回：控制器当前没有已装入的工程","observed-different":"已读回：当前工程与尝试提交的不一致"})[page.bench.installState]||""}
     }
     component Receipt: Text {
-        Layout.fillWidth:true;visible:page.latest!=="";textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:page.rejected?WorkbenchStyle.danger:WorkbenchStyle.ink
+        Layout.fillWidth:true;visible:page.latest!=="";textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:page.rejected||page.auditWarning?WorkbenchStyle.danger:WorkbenchStyle.ink
         text:(page.rejected?"本次未完成：":"本次回执：")+page.latest
     }
     SectionCard {
@@ -90,14 +119,14 @@ WorkbenchPage {
                 disabled:page.bench.pendingReadback;onClicked:{approveFactory.imageDigest=page.service.activeProjectDigest;approveFactory.imageName=page.service.activeOfflineProject.name;approveFactory.open()}}
             Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.bench.factoryProjectId?"已登记厂配："+page.bench.factoryProjectName:"未登记厂配；不能执行恢复出厂。"}
         }
-        Dialog {
-            id:approveFactory;objectName:"benchProvisionDefaultsConfirm";modal:true;width:340
+        FactoryConfirm {
+            id:approveFactory
+            objectName:"benchProvisionDefaultsConfirm"
             property string imageDigest
             property string imageName
-            title:"把当前版本登记为模拟设备的厂配？"
-            standardButtons:Dialog.Ok|Dialog.Cancel
-            contentItem:Text {wrapMode:Text.WrapAnywhere;color:WorkbenchStyle.ink
-                text:"登记 "+approveFactory.imageName+" · SHA-256 "+approveFactory.imageDigest+"。不会安装工程，也不会影响真实设备。以后编辑桌面工程不会改变此厂配。"}
+            title:"登记模拟厂配"
+            actionLabel:"登记厂配"
+            detail:"厂配工程："+imageName+"\nSHA-256："+imageDigest+"\n只登记这一版本，不安装工程，也不操作真实设备。以后编辑桌面工程不会改变此厂配。"
             onAccepted:page.run("provision-factory",{confirmed:true,expectedDigest:imageDigest})
         }
         RowLayout {visible:page.online&&!!page.bench.factoryProjectName
@@ -105,16 +134,16 @@ WorkbenchPage {
             WorkbenchButton {objectName:"benchDefaults";text:"恢复出厂配置（模拟）";disabled:page.bench.pendingReadback;onClicked:restore.open()}
             Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:"出厂基线："+(page.bench.factoryProjectName||"—")+"。不修改桌面工程。"}
         }
-        Dialog {
+        FactoryConfirm {
             id:restore
             objectName:"benchDefaultsConfirm"
-            title:"恢复模拟设备的出厂配置？";width:320
-            modal:true
-            standardButtons:Dialog.Ok|Dialog.Cancel
-            contentItem:Text {wrapMode:Text.Wrap;color:WorkbenchStyle.ink
-                text:"将覆盖模拟设备的当前配置，并自动从设备读回核对。桌面工程和物理设备不受影响。"}
-            onAccepted:{const r=page.run("restore-defaults",{confirmed:true,outcome:page.mode()});if(r.ok)page.latest="已恢复已登记厂配并读回核对 · "+r.deviceReadbackSha256.slice(0,12)}
+            title:"恢复模拟设备的出厂配置"
+            actionLabel:"恢复配置"
+            detail:"恢复到："+(page.bench.factoryProjectName||"—")+"\n将覆盖模拟设备的当前配置，完成后自动读回核对。不会修改桌面工程，也不会操作真实设备。"
+            onAccepted:page.run("restore-defaults",{confirmed:true,outcome:page.mode()})
         }
+        Text {objectName:"benchAuditWarning";visible:page.auditWarning;Layout.fillWidth:true
+            wrapMode:Text.WrapAnywhere;textFormat:Text.PlainText;color:WorkbenchStyle.danger;text:page.latest}
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;wrapMode:Text.Wrap;text:page.bench.status?.capturedUtc?"快照读取于 "+page.bench.status.capturedUtc:"尚未读取快照"}
         Repeater {model:page.bench.status?.rows||[]
             Text {required property var modelData;Layout.fillWidth:true;color:WorkbenchStyle.ink;text:(modelData.logical||modelData.type+" "+modelData.index)+(modelData.physical?" · "+modelData.physical:"")+"    "+(modelData.known?String(modelData.value??modelData.command):"未知 · 无有效采样")}}
@@ -205,7 +234,7 @@ WorkbenchPage {
             Text {color:WorkbenchStyle.muted;text:"模拟结果注入"}
             WorkbenchComboBox {id:outcome;objectName:"benchOutcome";Layout.fillWidth:true;model:["正常返回","模拟失败","模拟超时","模拟工具缺失","模拟取消","模拟拔出","载入：确认后读回掉线","载入：提交回执丢失"]}
         }
-        Text {objectName:"benchReceipt";Layout.fillWidth:true;visible:page.latest!=="";text:page.latest;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:page.rejected?WorkbenchStyle.danger:WorkbenchStyle.ink}
+        Text {objectName:"benchReceipt";Layout.fillWidth:true;visible:page.latest!=="";text:page.latest;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:page.rejected||page.auditWarning?WorkbenchStyle.danger:WorkbenchStyle.ink}
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;wrapMode:Text.Wrap;visible:!page.externalProvider;text:"操作按发生顺序编号，仅显示最近 12 条。此会话已淘汰 "+(page.bench.omitted||0)+" 条。"}
         Repeater {model:page.externalProvider?(page.providers.history||[]).slice(-12).reverse():[]
             Text {required property var modelData;Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;color:WorkbenchStyle.muted;text:modelData.utc+" · "+modelData.provider+" · "+modelData.operation+" · "+(modelData.ok?"完成":modelData.error)}

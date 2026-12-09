@@ -98,6 +98,56 @@ TestCase {
             }
         }
     }
+    function test_factory_confirm_theme_size_and_audit_write_failure(){
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc});activateLicenseViaUi(win)
+        svc.navigateTo("monitor");const page=findChild(win.contentItem,"pageLoader").item
+        const provision=findChild(page,"benchProvisionDefaults"), p=findChild(page,"benchProvisionDefaultsConfirm")
+        const restore=findChild(page,"benchDefaults"), d=findChild(page,"benchDefaultsConfirm")
+        const start=findChild(page,"benchConnect"),install=findChild(page,"benchInstall")
+        const dimensions=[[720,500,"small"],[1280,780,"wide"]]
+        function luminance(color){
+            function convert(x){return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)}
+            return 0.2126*convert(color.r)+0.7152*convert(color.g)+0.0722*convert(color.b)
+        }
+        function contrast(a,b){
+            const l=luminance(a), r=luminance(b)
+            return (Math.max(l,r)+0.05)/(Math.min(l,r)+0.05)
+        }
+        function visual(dialog, theme, dim, action, firstText, caption){
+            tryCompare(dialog,"opened",true)
+            verify(Math.abs(dialog.x+(dialog.width-dialog.parent.width)/2)<2)
+            verify(Math.abs(dialog.y+(dialog.height-dialog.parent.height)/2)<2)
+            verify(dialog.width<win.width && dialog.height<win.height)
+            verify(contrast(dialog.contentItem.color,dialog.background.color)>4.5)
+            verify(contrast(dialog.header.color,dialog.background.color)>4.5)
+            compare(findChild(dialog,"benchFactoryDialogCommit").text,action)
+            compare(findChild(dialog,"benchFactoryDialogCancel").text,"取消")
+            verify(dialog.contentItem.text.includes(firstText))
+            if(SettingsTestFactory.evidenceDir()){
+                wait(1600);grabImage(win.contentItem).save(SettingsTestFactory.evidenceDir()+"/factory-dialog-"+caption+"-"+theme+"-"+dim[2]+".png")
+            }
+            findChild(dialog,"benchFactoryDialogCancel").clicked();tryCompare(dialog,"opened",false)
+        }
+        const template=svc.readSimulationTemplate("widetemp-sim");verify(template.ok);verify(svc.activateOfflineProject(template.project).ok)
+        const label=svc.activeOfflineProject.name, factoryHash=svc.activeProjectDigest
+        for(const theme of ["dark","light"]){
+            svc.setTheme(theme);tryCompare(FluTheme,"dark",theme==="dark")
+            for(const dim of dimensions){win.width=dim[0];win.height=dim[1];provision.clicked();visual(p,theme,dim,"登记厂配",factoryHash,"provision")}
+        }
+        provision.clicked();findChild(p,"benchFactoryDialogCommit").clicked();verify(!page.rejected,page.latest)
+        const alternate=svc.readSimulationTemplate("two-zone-sim");verify(alternate.ok);verify(svc.activateOfflineProject(alternate.project).ok)
+        start.clicked();install.clicked();const current=svc.virtualBench.targetDigest;verify(current!==factoryHash)
+        for(const theme of ["dark","light"]){
+            svc.setTheme(theme);tryCompare(FluTheme,"dark",theme==="dark")
+            for(const dim of dimensions){win.width=dim[0];win.height=dim[1];restore.clicked();visual(d,theme,dim,"恢复配置",label,"restore")}
+        }
+        compare(svc.virtualBench.targetDigest,current)
+        verify(SettingsTestFactory.blockAuditFile(svc))
+        restore.clicked();findChild(d,"benchFactoryDialogCommit").clicked();verify(!page.rejected,page.latest)
+        compare(svc.virtualBench.targetDigest,factoryHash);compare(svc.virtualBench.installState,"verified")
+        verify(page.latest.includes("已恢复")&&page.latest.includes("审计未保存"),page.latest)
+        const warn=findChild(page,"benchAuditWarning");verify(warn.visible&&warn.text.includes("审计未保存"))
+    }
     function test_two_separate_simulation_audits(){
         const svc=SettingsTestFactory.createService()
         const win=createTemporaryObject(mainComp,root,{service:svc})

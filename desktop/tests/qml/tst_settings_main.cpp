@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QHash>
 #include <QUrl>
 #include <QtQml/qqmlextensionplugin.h>
 #include <memory>
@@ -43,9 +44,17 @@ public:
         auto dir = std::make_unique<QTemporaryDir>();
         auto svc = std::make_unique<FireSystem::SettingsService>(dir->path(), 1000, this);
         QObject *ptr = svc.get();
+        m_auditFiles.insert(ptr,dir->filePath("virtual-session.simlog.json"));
         m_dirs.push_back(std::move(dir));
         m_services.push_back(std::move(svc));
         return ptr;
+    }
+
+    Q_INVOKABLE bool blockAuditFile(QObject *svc)
+    {
+        const QString path=m_auditFiles.value(svc);
+        if(path.isEmpty()||!QFile::rename(path,path+".saved-fixture"))return false;
+        return QDir().mkdir(path);
     }
 
     Q_INVOKABLE QString newTempFileUrl(const QString &fileName)
@@ -81,6 +90,7 @@ public:
     }
 
 private:
+    QHash<QObject *,QString> m_auditFiles;
     std::vector<std::unique_ptr<QTemporaryDir>> m_dirs;
     std::vector<std::unique_ptr<FireSystem::SettingsService>> m_services;
 };
