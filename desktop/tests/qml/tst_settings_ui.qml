@@ -127,6 +127,45 @@ TestCase {
         tryCompare(svc, "unlocked", false)
     }
 
+    function test_workflow_to_offline_log_viewer() {
+        const svc = SettingsTestFactory.createService()
+        const win = createTemporaryObject(mainComp, root, {service: svc})
+        verify(win !== null)
+        verify(!svc.simulateWorkflow({}, []).ok)
+        activateLicenseViaUi(win)
+        svc.navigateTo("workflow")
+        const loader = findChild(win.contentItem, "pageLoader")
+        tryCompare(loader.item, "objectName", "workflowPreviewPage")
+        const page = loader.item
+        const run = findChild(page, "runWorkflowPreview")
+        const mapping = findChild(page, "workflowChannel")
+        const custom = findChild(page, "workflowLogCode")
+        run.clicked()
+        compare(page.snapshot.records.map(r => r.event).join(","),
+                "PREVIEW_STARTED,INPUT_SAMPLED,ALARM_LEVEL1,USER.TEMP_HIGH,INPUT_SAMPLED")
+        mapping.currentIndex = 1
+        compare(page.snapshot, null)
+        run.clicked()
+        compare(page.snapshot.records.length, 3)
+        findChild(page, "workflowSample2").value = 80
+        custom.text = ""
+        run.clicked()
+        compare(page.snapshot.records.map(r => r.event).join(","),
+                "PREVIEW_STARTED,INPUT_SAMPLED,INPUT_SAMPLED,ALARM_LEVEL1")
+        const file = SettingsTestFactory.newTempFileUrl("preview.simlog.json")
+        verify(svc.exportWorkflowJournal(file, page.draft(),
+                    [{timeMs:0, channel:"T1",valueC:80},{timeMs:0, channel:"T2",valueC:80}]).ok)
+        svc.navigateTo("logs")
+        tryCompare(loader.item, "objectName", "simulationLogsPage")
+        loader.item.openJournal(file, false)
+        compare(loader.item.origin, "preview.simlog.json")
+        compare(loader.item.records.length, 4)
+        const alarm = loader.item.records[3]
+        compare(alarm.event, "ALARM_LEVEL1")
+        compare(alarm.fields.channel, "T2")
+        compare(alarm.fields.valueC, 80)
+    }
+
     function test_offline_simulation_journal() {
         const svc = SettingsTestFactory.createService()
         const win = createTemporaryObject(mainComp, root, {service: svc})

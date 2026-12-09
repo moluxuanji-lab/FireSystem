@@ -50,6 +50,20 @@ I18nCatalog::I18nCatalog(QObject *parent)
     add("下一页", "Next page", "Следующая страница", "Nächste Seite", "Page suivante", "Página siguiente");
     add("请先解锁工作台", "Unlock the workbench first", "Сначала разблокируйте рабочую станцию", "Zuerst Arbeitsplatz freischalten", "Déverrouillez d’abord l’espace de travail", "Desbloquee primero la estación de trabajo");
 
+    add("离线流程预览", "Offline workflow preview", "Автономный просмотр сценария", "Offline-Ablaufvorschau", "Aperçu du scénario hors ligne", "Vista previa del flujo sin conexión");
+    add("模拟输入 → 条件 → 一级报警与日志。不向设备下发。", "Simulated input → condition → level-one alarm and log. Nothing is sent to a device.", "Модельный вход → условие → тревога уровня 1 и журнал. Команды устройству не отправляются.", "Simulierter Eingang → Bedingung → Alarmstufe 1 und Protokoll. Keine Geräteübertragung.", "Entrée simulée → condition → alarme de niveau 1 et journal. Aucun envoi à un appareil.", "Entrada simulada → condición → alarma de nivel 1 y registro. No se envía nada al equipo.");
+    add("映射通道", "Mapped channel", "Привязанный канал", "Zugeordneter Kanal", "Canal associé", "Canal asignado");
+    add("逻辑输入", "Logical input", "Логический вход", "Logischer Eingang", "Entrée logique", "Entrada lógica");
+    add("阈值（≥ °C）", "Threshold (≥ °C)", "Порог (≥ °C)", "Schwelle (≥ °C)", "Seuil (≥ °C)", "Umbral (≥ °C)");
+    add("自定义日志", "Custom event", "Пользовательское событие", "Eigenes Ereignis", "Événement personnalisé", "Evento personalizado");
+    add("自定义事件以 USER. 开头；留空不影响报警审计。", "Use a USER. code or leave it blank. The alarm audit is always recorded.", "Используйте код USER. или оставьте поле пустым. Аудит тревог записывается всегда.", "USER.-Code verwenden oder leer lassen. Der Alarm wird immer protokolliert.", "Utilisez un code USER. ou laissez le champ vide. L’alarme reste journalisée.", "Use un código USER. o deje el campo vacío. La alarma siempre queda registrada.");
+    add("模拟输入", "Simulated inputs", "Модельные входы", "Simulierte Eingänge", "Entrées simulées", "Entradas simuladas");
+    add("运行离线预览", "Run offline preview", "Запустить просмотр", "Offline-Vorschau starten", "Lancer la simulation", "Ejecutar vista previa");
+    add("模拟事件", "Simulated events", "Модельные события", "Simulierte Ereignisse", "Événements simulés", "Eventos simulados");
+    add("另存模拟日志", "Save simulation journal as…", "Сохранить журнал симуляции как…", "Simulationsprotokoll speichern unter…", "Enregistrer le journal sous…", "Guardar registro simulado como…");
+    add("流程草案无效", "Invalid workflow draft", "Недопустимый проект сценария", "Ungültiger Ablaufentwurf", "Projet de scénario non valide", "Borrador de flujo no válido");
+    add("模拟输入无效", "Invalid simulated input", "Недопустимый модельный вход", "Ungültiger Simulationseingang", "Entrée simulée non valide", "Entrada simulada no válida");
+
     // Shell, Navigation & Profile Control
     add("轨道消防上位机", "Rail fire protection console", "Пульт пожарной защиты поездов", "Bahnbrandschutz-Leitstand", "Console incendie ferroviaire", "Consola de incendios ferroviarios");
     add("设置", "Settings", "Настройки", "Einstellungen", "Paramètres", "Configuración");

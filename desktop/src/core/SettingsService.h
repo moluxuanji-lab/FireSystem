@@ -121,6 +121,9 @@ public:
     QString issuedRecoveryError() const { return m_issuedRecoveryError; }
     QString lastError() const { return m_lastError; }
 
+    Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
+    Q_INVOKABLE QVariantMap exportWorkflowJournal(const QUrl &url, const QVariantMap &draft,
+                                                 const QVariantList &samples) const;
     Q_INVOKABLE QVariantMap exampleSimulationJournal() const;
     Q_INVOKABLE QVariantMap openSimulationJournal(const QUrl &url) const;
     Q_INVOKABLE bool pageAvailable(const QString &page) const;

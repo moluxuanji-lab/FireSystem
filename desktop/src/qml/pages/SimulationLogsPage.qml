@@ -103,7 +103,15 @@ WorkbenchPage {
             WorkbenchComboBox {
                 id: severity
                 objectName: "logLevelFilter"
-                model: page.levelLabels
+                // Stable IDs keep the selection when the display language changes.
+                model: page.levelKeys
+                displayText: page.levelLabels[currentIndex] || ""
+                delegate: ItemDelegate {
+                    required property int index
+                    width: severity.width
+                    text: page.levelLabels[index]
+                    highlighted: severity.highlightedIndex === index
+                }
                 onCurrentIndexChanged: page.pageNumber = 0
             }
             Text {

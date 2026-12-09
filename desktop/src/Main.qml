@@ -84,6 +84,7 @@ ApplicationWindow {
             anchors.leftMargin: window.narrow ? 0 : sidebar.width
             sourceComponent: {
                 switch (window.currentPage) {
+                case "workflow": return workflow
                 case "logs": return logs
                 case "login": return login
                 case "settings": return settings
@@ -136,6 +137,7 @@ ApplicationWindow {
         }
     }
 
+    Component { id: workflow; WorkflowPreviewPage { service: window.service } }
     Component { id: logs; SimulationLogsPage { service: window.service } }
     Component { id: login; LoginPage { service: window.service } }
     Component { id: settings; SettingsPage { service: window.service } }

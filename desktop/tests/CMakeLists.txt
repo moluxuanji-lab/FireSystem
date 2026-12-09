@@ -54,3 +54,7 @@ set_tests_properties(tst_settings_ui PROPERTIES
 add_executable(tst_simulation_journal tst_simulation_journal.cpp)
 target_link_libraries(tst_simulation_journal PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_simulation_journal COMMAND tst_simulation_journal -o -,txt)
+
+add_executable(tst_workflow_preview tst_workflow_preview.cpp)
+target_link_libraries(tst_workflow_preview PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_workflow_preview COMMAND tst_workflow_preview -o -,txt)

@@ -1,5 +1,8 @@
 #include "SettingsService.h"
 #include "SimulationJournal.h"
+#include "WorkflowPreview.h"
+
+#include <QJsonArray>
 
 #include <QDateTime>
 #include <QDir>
@@ -230,6 +233,28 @@ QVariantMap SettingsService::issuedLicenseRequest() const
 QVariantMap SettingsService::issuedRecoveryRequest() const
 {
     return m_issuedRecoveryReq.has_value() ? m_issuedRecoveryReq->toVariantMap() : QVariantMap{};
+}
+
+QVariantMap SettingsService::simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const
+{
+    if (!pageAvailable(QStringLiteral("workflow")))
+        return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    return WorkflowPreview::replay(QJsonObject::fromVariantMap(draft),
+                                  QJsonArray::fromVariantList(samples)).toVariantMap();
+}
+
+QVariantMap SettingsService::exportWorkflowJournal(const QUrl &url, const QVariantMap &draft,
+                                                   const QVariantList &samples) const
+{
+    const QString path = QDir::fromNativeSeparators(url.toLocalFile());
+    if (!url.isLocalFile() || !url.host().isEmpty() || !QDir::isAbsolutePath(path) || path.startsWith("//"))
+        return {{"ok", false}, {"error", QStringLiteral("无法写入文件，请检查路径权限。")}};
+    const auto result = simulateWorkflow(draft, samples);
+    if (!result.value("ok").toBool()) return result;
+    QString reason;
+    if (!writeJsonFile(path, QJsonObject::fromVariantMap(result.value("journal").toMap()), &reason))
+        return {{"ok", false}, {"error", reason}};
+    return {{"ok", true}};
 }
 
 QVariantMap SettingsService::exampleSimulationJournal() const

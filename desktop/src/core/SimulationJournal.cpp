@@ -61,8 +61,22 @@ QVariantMap read(const QString &path)
             return fail(QStringLiteral("日志记录无效"), int(result.size()) + 1);
         }
         prev = ms;
-        result.append(QVariantMap{{"timeMs", ms}, {"level", level}, {"source", rec["source"].toString()},
-                                  {"event", rec["event"].toString()}, {"detail", rec["detail"].toString()}});
+        QVariantMap entry{{"timeMs", ms}, {"level", level}, {"source", rec["source"].toString()},
+                                  {"event", rec["event"].toString()}, {"detail", rec["detail"].toString()}};
+        // Optional scalar fields retain queryable metadata; never interpret it as code.
+        if (rec.contains("fields")) {
+            if (!rec["fields"].isObject() || rec["fields"].toObject().size() > 12)
+                return fail(QStringLiteral("日志记录无效"), int(result.size()) + 1);
+            const auto fields = rec["fields"].toObject();
+            for (auto it = fields.begin(); it != fields.end(); ++it) {
+                const auto v = it.value();
+                if (it.key().trimmed().isEmpty() || it.key().size() > 48
+                    || !(v.isBool() || v.isDouble() || (v.isString() && v.toString().size() <= 96)))
+                    return fail(QStringLiteral("日志记录无效"), int(result.size()) + 1);
+            }
+            entry.insert("fields", fields.toVariantMap());
+        }
+        result.append(entry);
     }
     return {{"ok", true}, {"records", result}};
 }

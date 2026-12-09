@@ -1,0 +1,94 @@
+{
+  "format": "firesystem.profile-acceptance",
+  "version": 1,
+  "profileTarget": "widetemp",
+  "reference": {
+    "repository": "moluxuanji-lab/widetemp",
+    "main": "3d89744321b7c864d6fbac7e74b53a10369b714a",
+    "sourcePaths": [
+      "lince_FireExitingGuisherController/applications/fire.c",
+      "docs/feature-design/controller-status.md",
+      "docs/feature-design/device-configuration.md"
+    ],
+    "unmergedChangesExcluded": [
+      "#21",
+      "#23"
+    ],
+    "note": "主线是行为对照，不自动覆盖已确认的客户需求；有冲突时保留差异待核实。表中输入/输出均指模拟量。"
+  },
+  "completion": "not_verified",
+  "sameBinaryGate": "用同一上位机和同一固件构建的哈希切换两个版本化项目配置；不加宽温专用源文件/条件/专用构建，比较逐步事件轨迹。",
+  "scenarios": [
+    {
+      "id": "WT-01",
+      "input": "健康的两瓶；本柜有效温度达到 80°C，连续满 10 s",
+      "expected": "恰好边界前不动作；确认后模拟首瓶启动，未选瓶保持未动。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-02",
+      "input": "满足 80°C/10 s，首选瓶已报泄漏/低压；备用瓶可用",
+      "expected": "选择可用备用瓶；日志可追溯到压力状态和选择原因。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-03",
+      "input": "满足 80°C/10 s，首选瓶报告电磁阀异常；备用瓶可用",
+      "expected": "模拟备用瓶承担保护；不把命令状态等同动作反馈。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-04",
+      "input": "首瓶已喷放；温度从下方重新上升至 120°C 并连续满 10 s",
+      "expected": "时间边界满足前不动作，确认后模拟备用瓶喷放。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-05",
+      "input": "首瓶喷放之后，温度处于 120°C 或以上并连续满 10 s",
+      "expected": "不要求先降温再升温；备用瓶只触发一次。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-06",
+      "input": "两瓶都已喷放，温度再次上升至 120°C 并连续满 10 s",
+      "expected": "进入借用变流柜药剂的支援路径；请求/响应/失败需要在对应的模拟事件中区分。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-07a",
+      "input": "变流柜发出借用请求，本柜两瓶均无低压报警",
+      "expected": "模拟借用方向的双瓶输出；区分请求、路由、命令、反馈与结束。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-07b",
+      "input": "变流柜发出借用请求，本柜任一瓶有低压报警",
+      "expected": "不模拟借用喷放；日志说明未采用该请求，不伪造反馈。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-08",
+      "input": "温度恰好 80°C 或降到 80°C 以下，分别对照",
+      "expected": "80°C 不算灭火完成；低于边界才满足完成温度条件。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-09",
+      "input": "有效快照、设备无连接、协议读取失败、数据未提供",
+      "expected": "上位机将未知/失效与零区分，旧快照不显示为实时状态。",
+      "status": "not_executed"
+    },
+    {
+      "id": "WT-10",
+      "input": "切换项目配置，比较前后桌面程序与固件构建标识和相同输入轨迹",
+      "expected": "两个程序的构建哈希不变，仅项目配置变化；实际日志能按稳定字段对齐预期。",
+      "status": "not_executed"
+    }
+  ],
+  "unresolved": [
+    "配置字典、实际 I/O 映射、报文数据来源、支援条件和时序必须由基线证据逐项确认。",
+    "目前的单条件预览不等价于宽温，不把模拟器代码或示例命名为已通过的宽温工程。",
+    "不得把已知的旧固件缺陷当作新平台的预期行为。"
+  ]
+}
