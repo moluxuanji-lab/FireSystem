@@ -4,15 +4,15 @@
 #include <string.h>
 static fs_target r;
 static uint8_t graph[FSP_IMAGE_LIMIT],data[FSC_LIMIT];
-static const fs_board_input in[]={{"AI1",false},{"AI3",false}};
-static const fs_board_output out[]={{"DO1",1000},{"DO2",500}};
+static const fs_board_input in[]={{"Board.TempA",false},{"Board.TempB",false}};
+static const fs_board_output out[]={{"Observe.IndicatorA",1000},{"Observe.IndicatorB",500}};
 static unsigned reads;
 static fsp_input sample(void *context,const char *s){
-    ++reads;return (fsp_input){*(bool*)context,strcmp(s,"AI1")?65:85};
+    ++reads;return (fsp_input){*(bool*)context,strcmp(s,"Board.TempA")?65:85};
 }
 static void image(fs_board_port *port,bool second){
     fsp_profile p={.scan_ms=100};p.p.inputs=1;p.p.outputs=1;p.p.nodes=2;p.p.actions=2;p.ttl[0]=300;
-    strcpy(p.input_pin[0],second?"AI3":"AI1");strcpy(p.output_pin[0],second?"DO2":"DO1");
+    strcpy(p.input_pin[0],second?"Board.TempB":"Board.TempA");strcpy(p.output_pin[0],second?"Observe.IndicatorB":"Observe.IndicatorA");
     p.p.max_pulse_ms[0]=second?400:800;p.p.expr[0]=(fsp_node){.op=FSP_GE,.argument=second?60:80};
     p.p.expr[1]=(fsp_node){.op=FSP_HELD,.argument=second?300:1000};
     p.p.act[0]=(fsp_action){.op=FSP_ALARM,.when=1};strcpy(p.annotation[0],"alarm");
@@ -28,6 +28,8 @@ int main(void){
     assert(fs_target_prepare(&r,&p)==FSD_NO_PROFILE&&r.mode==FS_NO_IMAGE);
     image(&p,false);++p.expected_checksum;assert(fs_target_prepare(&r,&p)==FSD_BAD_IMAGE);--p.expected_checksum;
     p.outputs=out+1;p.noutputs=1;assert(fs_target_prepare(&r,&p)==FSD_CAPABILITY&&!r.shadow.commissioned);
+    fsc_station v;fsc_init(&v);
+    assert(fsc_apply(&v,p.approved_fsc,p.image_size,FSC_APPLY)==FSD_CAPABILITY); // different catalog
     p.outputs=out;p.noutputs=2;assert(fs_target_prepare(&r,&p)==FSD_OK);
     assert(fs_target_poll(&r,1000).ran&&!fs_target_poll(&r,1050).ran&&reads==1);
     for(unsigned t=1100;t<2000;t+=100)assert(!fs_target_poll(&r,t).events.count);

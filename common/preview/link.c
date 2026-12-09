@@ -33,7 +33,14 @@ size_t fsc_encode(const uint8_t *g,size_t gn,const fsc_config *c,uint8_t *o,size
     put(o+x,fsp_crc32(o,x));return x+4;
 }
 void fsc_init(fsc_station *s){if(s)memset(s,0,sizeof *s);}
+struct policy_adapter {fsc_deployment_policy allow;const fsc_config *links;const void *context;};
+static bool apply_policy(const fsp_profile *g,const void *data){
+    const struct policy_adapter *p=data;return p->allow(g,p->links,p->context);
+}
 fsd_result fsc_apply(fsc_station *s,const uint8_t *buf,size_t n,fsc_effect effect){
+    return fsc_apply_for(s,buf,n,effect,NULL,NULL);
+}
+fsd_result fsc_apply_for(fsc_station *s,const uint8_t *buf,size_t n,fsc_effect effect,fsc_deployment_policy allow,const void *context){
     if(!s||!buf||n<37||n>FSC_LIMIT||memcmp(buf,"FSC1",4)||(buf[4]!=1&&buf[4]!=2)||get(buf+n-4)!=fsp_crc32(buf,n-4))return FSD_BAD_IMAGE;
     size_t gn=(size_t)buf[5]+((size_t)buf[6]<<8);if(!gn||gn>FSP_IMAGE_LIMIT||gn+36>n)return FSD_BAD_IMAGE;
     const size_t graph_at=7;size_t x=7+gn;fsc_config c={0};if(buf[x]>1)return FSD_BAD_IMAGE;c.dhcp=buf[x++]!=0;
@@ -58,7 +65,8 @@ fsd_result fsc_apply(fsc_station *s,const uint8_t *buf,size_t n,fsc_effect effec
     if(effect==FSC_TIMEOUT)return FSD_TIMEOUT;
     if(effect==FSC_INTERRUPTED)return FSD_INTERRUPTED;
     if(effect!=FSC_APPLY)return FSD_BAD_IMAGE;
-    const fsd_result r=fsd_install(&s->board,buf+graph_at,gn);if(r!=FSD_OK)return r;
+    const struct policy_adapter p={allow,&c,context};
+    const fsd_result r=fsd_install_for(&s->board,buf+graph_at,gn,allow?apply_policy:NULL,&p);if(r!=FSD_OK)return r;
     s->links=c;s->commissioned=true;s->lease_valid=c.dhcp;s->received=false;s->digest=get(buf+n-4);memmove(s->saved,buf,n);s->saved_len=n;return FSD_OK;
 }
 bool fsc_can(const fsc_config *c,uint32_t id,bool ext,uint32_t rate){

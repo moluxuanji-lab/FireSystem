@@ -21,6 +21,8 @@ typedef enum {FSC_APPLY,FSC_TIMEOUT,FSC_INTERRUPTED} fsc_effect;
 void fsc_init(fsc_station *s);
 size_t fsc_encode(const uint8_t *graph,size_t graph_len,const fsc_config *c,uint8_t *out,size_t cap);
 bool fsc_valid(const fsc_config *c);
+typedef bool (*fsc_deployment_policy)(const fsp_profile *,const fsc_config *,const void *);
+fsd_result fsc_apply_for(fsc_station *s,const uint8_t *image,size_t size,fsc_effect effect,fsc_deployment_policy allow,const void *context);
 fsd_result fsc_apply(fsc_station *s,const uint8_t *image,size_t size,fsc_effect effect);
 bool fsc_can(const fsc_config *c,uint32_t id,bool extended,uint32_t bitrate);
 bool fsc_serial(const fsc_config *c,uint32_t baud,unsigned bits,unsigned parity,unsigned stop);

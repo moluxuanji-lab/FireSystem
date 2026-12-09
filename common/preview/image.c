@@ -145,11 +145,14 @@ fsd_result fsd_restart(fsd_device *d){
     d->elapsed_ms=0;d->scan_gap=false;return FSD_OK;
 }
 fsd_result fsd_install(fsd_device *d,const uint8_t *b,size_t n){
+    return fsd_install_for(d,b,n,NULL,NULL);
+}
+fsd_result fsd_install_for(fsd_device *d,const uint8_t *b,size_t n,fsd_profile_policy allow,const void *context){
     if(!d)return FSD_BAD_IMAGE;
     if(d->loaded){for(unsigned i=0;i<FSP_OUTPUTS;++i)if(d->state.outputs[i])return FSD_BUSY;}
     const unsigned slot=d->slot^1U;fsp_profile *p=&d->bank[slot];
     if(!fsp_decode(p,b,n))return FSD_BAD_IMAGE;
-    if(!fsd_profile_supported(p))return FSD_CAPABILITY;
+    if(!(allow?allow(p,context):fsd_profile_supported(p)))return FSD_CAPABILITY;
     if(d->generation==UINT32_MAX)return FSD_BUSY;
     if(fsp_reset(&p->p,&d->state)!=FSP_OK)return FSD_BAD_IMAGE;
     memset(d->samples,0,sizeof d->samples);memset(d->staged,0,sizeof d->staged);memset(d->stamps,0,sizeof d->stamps);

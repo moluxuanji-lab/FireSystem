@@ -1,7 +1,18 @@
 #include "target_runtime.h"
 #include <limits.h>
 #include <string.h>
-static bool supports(const fs_board_port *port,const fsp_profile *p){
+static bool supports(const fsp_profile *p,const fsc_config *links,const void *context){
+    const fs_board_port *port=context;
+    if(links->mapped)return false; // no reviewed physical bus ingress ships
+    for(unsigned i=0;i<port->ninputs;++i){
+        const char *name=port->inputs[i].name;if(!name||!*name)return false;
+        for(unsigned j=0;j<i;++j)if(!strcmp(name,port->inputs[j].name))return false;
+    }
+    for(unsigned i=0;i<port->noutputs;++i){
+        const char *name=port->outputs[i].name;if(!name||!*name||!port->outputs[i].max_shadow_ms)return false;
+        for(unsigned j=0;j<i;++j)if(!strcmp(name,port->outputs[j].name))return false;
+        for(unsigned j=0;j<port->ninputs;++j)if(!strcmp(name,port->inputs[j].name))return false;
+    }
     for(unsigned i=0;i<p->p.inputs;++i){
         unsigned matching=0;
         for(unsigned j=0;j<port->ninputs;++j){
@@ -31,12 +42,8 @@ fsd_result fs_target_prepare(fs_target *r,const fs_board_port *p){
     r->mode=FS_REJECTED;
     if(!p->approved_revision||p->image_size>FSC_LIMIT||!p->image_size||
        fsp_crc32(p->approved_fsc,p->image_size)!=p->expected_checksum)return FSD_BAD_IMAGE;
-    const fsd_result result=fsc_apply(&r->shadow,p->approved_fsc,p->image_size,FSC_APPLY);
+    const fsd_result result=fsc_apply_for(&r->shadow,p->approved_fsc,p->image_size,FSC_APPLY,supports,p);
     if(result!=FSD_OK)return result;
-    // No commissioned on-target bus ingress exists yet; do not silently substitute fake readings.
-    if(r->shadow.links.mapped||!supports(p,fsd_active(&r->shadow.board))){
-        fsc_init(&r->shadow);return FSD_CAPABILITY;
-    }
     r->mode=FS_SHADOW;
     return FSD_OK;
 }
