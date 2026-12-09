@@ -83,16 +83,19 @@ TestCase {
             const b=findChild(page,"benchDefaults"), d=findChild(page,"benchDefaultsConfirm")
             function select(id){const template=svc.readSimulationTemplate(id);verify(template.ok);verify(svc.activateOfflineProject(template.project).ok)}
             compare(svc.virtualBench.factoryProjectId,"");verify(!b.visible)
-            select(pair[0]);const expected=svc.activeProjectDigest
+            select(pair[0]);const expected=svc.activeProjectDigest, factoryId=svc.activeOfflineProject.projectId
             p.clicked();verify(approval.visible);approval.reject();compare(svc.virtualBench.factoryProjectId,"")
-            p.clicked();approval.accept();verify(!page.rejected,page.latest);compare(svc.virtualBench.factoryProjectId,pair[0])
-            select(pair[1]);start.clicked();install.clicked();verify(!page.rejected,page.latest)
+            p.clicked();approval.accept();verify(!page.rejected,page.latest);compare(svc.virtualBench.factoryProjectId,factoryId)
+            select(pair[1]);const activeId=svc.activeOfflineProject.projectId;verify(factoryId!==activeId);start.clicked();install.clicked();verify(!page.rejected,page.latest)
             const prior=svc.virtualBench.targetDigest;verify(prior!==expected)
             b.clicked();verify(d.visible);d.reject();compare(svc.virtualBench.targetDigest,prior)
             b.clicked();d.accept();verify(!page.rejected,page.latest)
-            compare(svc.virtualBench.installState,"verified");compare(svc.virtualBench.targetProject,pair[0])
-            compare(svc.virtualBench.targetDigest,expected);compare(svc.activeOfflineProject.projectId,pair[1])
+            compare(svc.virtualBench.installState,"verified");compare(svc.virtualBench.targetProject,factoryId)
+            compare(svc.virtualBench.targetDigest,expected);compare(svc.activeOfflineProject.projectId,activeId)
             start.clicked();start.clicked();compare(svc.virtualBench.targetDigest,expected)
+            if(SettingsTestFactory.evidenceDir()){
+                wait(1500);grabImage(win.contentItem).save(SettingsTestFactory.evidenceDir()+"/factory-restored-"+pair[0]+".png")
+            }
         }
     }
     function test_two_separate_simulation_audits(){
