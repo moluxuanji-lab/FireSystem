@@ -34,6 +34,16 @@ def main():
     add("wt.borrow.available",ws,borrow,[],31000,yes=["USER.BORROW_REQUESTED","USER.BORROW_ACCEPTED","USER.BORROW_ROUTED","END:DO1","END:DO2"],exact=[("START:DO1",1000),("START:DO2",1000)])
     add("wt.borrow.unavailable",ws,dict(borrow,DI2=1),[],2000,yes=["USER.BORROW_REJECTED"],no=["START:DO1","START:DO2"])
     add("wt.borrow.withdrawn",ws,borrow,[(500,"DI7",0)],2000,yes=["USER.BORROW_WITHDRAWN","STOP:DO3"],no=["START:DO1","START:DO2"])
+    add("wt.feedback.late-does-not-rewrite",ws,base,[(9000,"AI3",80),(20100,"DI1",1),(20100,"DI3",1)],20500,
+        yes=["DISCHARGE.FAIL.A"],no=["USER.PRESSURE_DROP_A"])
+    add("wt.feedback.unknown-at-check",ws,base,[(9000,"AI3",80),(19900,"DI1",None),(20300,"DI1",1)],20500,
+        yes=["USER.PRESSURE_UNKNOWN_A"],no=["USER.PRESSURE_DROP_A","DISCHARGE.FAIL.A"])
+    add("wt.help.accepted",ws,dict(base,DI1=1,DI2=1),[(10100,"CAN.A2",1)],10200,
+        yes=["ASSISTANCE.REQUEST","USER.ASSISTANCE_ACCEPTED"],no=["USER.ASSISTANCE_REJECTED"])
+    add("wt.help.denied",ws,dict(base,DI1=1,DI2=1),[(10100,"CAN.A2",2)],10200,
+        yes=["ASSISTANCE.REQUEST","USER.ASSISTANCE_REJECTED"],no=["USER.ASSISTANCE_ACCEPTED"])
+    add("wt.help.no-spurious-reply",ws,dict(base,AI3=20),[(100,"CAN.A2",1)],200,no=["USER.ASSISTANCE_ACCEPTED"])
+    add("wt.borrow.command-finished",ws,borrow,[],31100,yes=["USER.BORROW_FINISHED","END:DO1","END:DO2"])
     z=dict(AI17=4,AI19=44,DI24=0,DI26=0,DI28=0)
     add("zone.one-input",zs,z,[],0,no=["ZONE.A.JOINT","ZONE.B.WARNING","START:DO11"])
     add("zone.joint",zs,z,[(100,"AI19",45)],100,exact=[("ZONE.A.JOINT",100),("START:DO11",100)])

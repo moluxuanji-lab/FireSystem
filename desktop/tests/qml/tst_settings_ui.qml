@@ -448,6 +448,29 @@ TestCase {
         compare(findChild(loader.item,"offlineProjectName").text,"要保留的参数页草稿")
 
     }
+    function test_edit_four_independent_profile_fields(){
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc})
+        activateLicenseViaUi(win);const loader=findChild(win.contentItem,"pageLoader")
+        const base=svc.readSimulationTemplate("two-zone-sim").project,evidence=SettingsTestFactory.evidenceDir()
+        const xyz=[
+            ["threshold","nodes",0,"graphNumber",6,"value"],
+            ["mapping","outputs",0,"graphPhysical","DO12","physical"],
+            ["annotation","actions",2,"graphAnnotation","USER.ALTERED_CONTEXT","code"],
+            ["condition","nodes",3,"graphOperation","or","op"]]
+        for(const a of xyz){
+            svc.navigateTo("config");verify(svc.activateOfflineProject(base).ok)
+            svc.navigateTo("graph-designer");const page=loader.item;page.select(a[1],a[2])
+            const c=findChild(page,a[3]);verify(c!==null)
+            if(a[3]==="graphNumber")c.value=a[4]
+            else if(a[3]==="graphOperation"){c.currentIndex=c.model.indexOf(a[4]);verify(c.currentIndex>=0)}
+            else c.text=a[4]
+            findChild(page,"graphUpdate").clicked();verify(page.applyGraph(),page.notice)
+            const expected=JSON.parse(JSON.stringify(base));expected.workflow[a[1]][a[2]][a[5]]=a[4]
+            compare(svc.activeOfflineProject,expected,"Only requested form field should change: "+a[0])
+            const value=svc.activeOfflineProject
+            if(evidence)verify(svc.exportOfflineProject("file://"+evidence+"/mutation-"+a[0]+".json",value).ok)
+        }
+    }
     function test_build_two_graphs_from_empty_controls() {
         const svc=SettingsTestFactory.createService()
         const win=createTemporaryObject(mainComp,root,{service:svc});verify(win!==null)

@@ -67,6 +67,12 @@
         "physical": "DI8",
         "kind": "digital",
         "ttlMs": 180000
+      },
+      {
+        "id": "assistReply",
+        "physical": "CAN.A2",
+        "kind": "analog",
+        "ttlMs": 3000
       }
     ],
     "outputs": [
@@ -114,6 +120,14 @@
       },
       {
         "id": "helpRequested",
+        "initial": false
+      },
+      {
+        "id": "checkedA",
+        "initial": false
+      },
+      {
+        "id": "checkedB",
         "initial": false
       }
     ],
@@ -387,9 +401,85 @@
         "a": "peerActiveState"
       },
       {
-        "id": "normalA0",
+        "id": "checkedAState",
+        "op": "flag",
+        "ref": "checkedA"
+      },
+      {
+        "id": "awaitCheckA",
+        "op": "not",
+        "a": "checkedAState"
+      },
+      {
+        "id": "localDueA",
         "op": "and",
         "a": "feedbackDelayA",
+        "b": "localMode"
+      },
+      {
+        "id": "checkOnceA",
+        "op": "and",
+        "a": "localDueA",
+        "b": "awaitCheckA"
+      },
+      {
+        "id": "validLowA",
+        "op": "valid",
+        "input": "lowA"
+      },
+      {
+        "id": "noPressureDataA",
+        "op": "not",
+        "a": "validLowA"
+      },
+      {
+        "id": "unknownAtCheckA",
+        "op": "and",
+        "a": "checkOnceA",
+        "b": "noPressureDataA"
+      },
+      {
+        "id": "checkedBState",
+        "op": "flag",
+        "ref": "checkedB"
+      },
+      {
+        "id": "awaitCheckB",
+        "op": "not",
+        "a": "checkedBState"
+      },
+      {
+        "id": "localDueB",
+        "op": "and",
+        "a": "feedbackDelayB",
+        "b": "localMode"
+      },
+      {
+        "id": "checkOnceB",
+        "op": "and",
+        "a": "localDueB",
+        "b": "awaitCheckB"
+      },
+      {
+        "id": "validLowB",
+        "op": "valid",
+        "input": "lowB"
+      },
+      {
+        "id": "noPressureDataB",
+        "op": "not",
+        "a": "validLowB"
+      },
+      {
+        "id": "unknownAtCheckB",
+        "op": "and",
+        "a": "checkOnceB",
+        "b": "noPressureDataB"
+      },
+      {
+        "id": "normalA0",
+        "op": "and",
+        "a": "checkOnceA",
         "b": "lowPressureA"
       },
       {
@@ -401,7 +491,7 @@
       {
         "id": "normalB0",
         "op": "and",
-        "a": "feedbackDelayB",
+        "a": "checkOnceB",
         "b": "lowPressureB"
       },
       {
@@ -413,7 +503,7 @@
       {
         "id": "failureA0",
         "op": "and",
-        "a": "feedbackDelayA",
+        "a": "checkOnceA",
         "b": "pressureOkA"
       },
       {
@@ -425,7 +515,7 @@
       {
         "id": "failureB0",
         "op": "and",
-        "a": "feedbackDelayB",
+        "a": "checkOnceB",
         "b": "pressureOkB"
       },
       {
@@ -768,6 +858,42 @@
         "op": "and",
         "a": "withdrawn",
         "b": "neitherUsed"
+      },
+      {
+        "id": "peerRepliedYes",
+        "op": "eq",
+        "input": "assistReply",
+        "value": 1
+      },
+      {
+        "id": "peerRepliedNo",
+        "op": "eq",
+        "input": "assistReply",
+        "value": 2
+      },
+      {
+        "id": "assistAccepted",
+        "op": "and",
+        "a": "helpRequestedState",
+        "b": "peerRepliedYes"
+      },
+      {
+        "id": "assistRejected",
+        "op": "and",
+        "a": "helpRequestedState",
+        "b": "peerRepliedNo"
+      },
+      {
+        "id": "borrowRan",
+        "op": "and",
+        "a": "peerActiveState",
+        "b": "bothUsed"
+      },
+      {
+        "id": "borrowComplete",
+        "op": "and",
+        "a": "borrowRan",
+        "b": "valvesOff"
       }
     ],
     "actions": [
@@ -954,6 +1080,48 @@
         "op": "clear",
         "when": "pendingCancel",
         "flag": "peerActive"
+      },
+      {
+        "id": "latchCheckA",
+        "op": "set",
+        "when": "checkOnceA",
+        "flag": "checkedA"
+      },
+      {
+        "id": "reportUnknownA",
+        "op": "log",
+        "when": "unknownAtCheckA",
+        "code": "USER.PRESSURE_UNKNOWN_A"
+      },
+      {
+        "id": "latchCheckB",
+        "op": "set",
+        "when": "checkOnceB",
+        "flag": "checkedB"
+      },
+      {
+        "id": "reportUnknownB",
+        "op": "log",
+        "when": "unknownAtCheckB",
+        "code": "USER.PRESSURE_UNKNOWN_B"
+      },
+      {
+        "id": "observeassistAccepted",
+        "op": "log",
+        "when": "assistAccepted",
+        "code": "USER.ASSISTANCE_ACCEPTED"
+      },
+      {
+        "id": "observeassistRejected",
+        "op": "log",
+        "when": "assistRejected",
+        "code": "USER.ASSISTANCE_REJECTED"
+      },
+      {
+        "id": "observeborrowComplete",
+        "op": "log",
+        "when": "borrowComplete",
+        "code": "USER.BORROW_FINISHED"
       }
     ]
   },

@@ -159,6 +159,15 @@ WorkbenchPage {
                     color: WorkbenchStyle.ink
                     wrapMode: Text.WrapAnywhere
                 }
+                Text {
+                    Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;textFormat:Text.PlainText;color:WorkbenchStyle.muted
+                    visible:!!record.modelData.fields && (!!record.modelData.fields.target || !!record.modelData.fields.recordedUtc)
+                    text:visible?(record.modelData.fields.target?"工程 "+record.modelData.fields.target+"    ":"")+(record.modelData.fields.recordedUtc?"UTC "+record.modelData.fields.recordedUtc:""):""
+                }
+                WorkbenchButton {visible:!!record.modelData.fields&&Object.keys(record.modelData.fields).length>0
+                    property bool expanded:false;id:detailsToggle;text:expanded?"收起字段":"详细字段";onClicked:expanded=!expanded}
+                Text {Layout.fillWidth:true;visible:detailsToggle.expanded&&!!record.modelData.fields;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:WorkbenchStyle.ink
+                    text:visible?Object.keys(record.modelData.fields).sort().map(k=>k+" = "+record.modelData.fields[k]).join("\n"):""}
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: WorkbenchStyle.line }
             }
         }
