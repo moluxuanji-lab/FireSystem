@@ -28,6 +28,7 @@ class SettingsService : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantMap activeOfflineProject READ activeOfflineProject NOTIFY offlineProjectChanged)
     Q_PROPERTY(QObject *i18n READ i18n CONSTANT)
     Q_PROPERTY(QVariantList navigationPages READ navigationPages CONSTANT)
     Q_PROPERTY(QString currentPage READ currentPage NOTIFY stateChanged)
@@ -121,6 +122,10 @@ public:
     QString issuedRecoveryError() const { return m_issuedRecoveryError; }
     QString lastError() const { return m_lastError; }
 
+    QVariantMap activeOfflineProject() const;
+    Q_INVOKABLE QVariantMap activateOfflineProject(const QVariantMap &project);
+    Q_INVOKABLE QVariantMap importOfflineProject(const QUrl &url);
+    Q_INVOKABLE QVariantMap exportOfflineProject(const QUrl &url, const QVariantMap &project) const;
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
     Q_INVOKABLE QVariantMap exportWorkflowJournal(const QUrl &url, const QVariantMap &draft,
                                                  const QVariantList &samples) const;
@@ -178,6 +183,7 @@ public:
 
 signals:
     void stateChanged();
+    void offlineProjectChanged();
     void toastRequested(const QString &message, const QString &kind);
 
 private:
@@ -201,6 +207,7 @@ private:
     PreferencesManager m_prefs;
     TemplateReviewManager m_templates;
 
+    QJsonObject m_activeProject;
     QString m_currentPage;
     QString m_theme = QStringLiteral("system");
     QString m_accountSearchQuery;

@@ -1,0 +1,129 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import FluentUI
+import "../components"
+
+WorkbenchPage {
+    id: page
+    objectName: "projectProfilePage"
+    property var service: null
+    readonly property var i18n: service ? service.i18n : null
+    property string messageKey: ""
+    property bool bad: false
+    function t(k) { return i18n ? i18n.t(k, i18n.revision) : k }
+    function setMessage(ok, key) { bad = !ok; messageKey = key }
+    function fill(p) {
+        if (!p || !p.ethernet) return
+        projectId.text = p.projectId; projectName.text = p.name
+        mode.currentIndex = p.ethernet.mode === "dhcp" ? 0 : 1
+        ip.text = p.ethernet.address || ""; mask.text = p.ethernet.mask || ""; gateway.text = p.ethernet.gateway || ""
+        canRate.currentIndex = canRate.model.indexOf(p.can.bitrate)
+        allowIds.text = p.can.allow.map(e => (e.extended ? "X:" : "S:") + e.id.toString(16).toUpperCase()).join(", ")
+        baud.currentIndex = baud.model.indexOf(p.rs485.baud)
+        bits.currentIndex = bits.model.indexOf(p.rs485.dataBits)
+        parity.currentIndex = parity.model.indexOf(p.rs485.parity)
+        stops.currentIndex = stops.model.indexOf(p.rs485.stopBits)
+    }
+    function readForm() {
+        let allow = []
+        if (allowIds.text.trim()) {
+            for (const token of allowIds.text.split(",")) {
+                const match = /^([SX]):([0-9A-Fa-f]{1,8})$/.exec(token.trim())
+                if (!match) return null
+                allow.push({extended:match[1] === "X", id:parseInt(match[2],16)})
+            }
+        }
+        const current = service.activeOfflineProject
+        return {format:"firesystem.offline-project",version:1,projectId:projectId.text,name:projectName.text,
+                ethernet:mode.currentIndex === 0 ? {mode:"dhcp"} :
+                    {mode:"static",address:ip.text.trim(),mask:mask.text.trim(),gateway:gateway.text.trim()},
+                can:{bitrate:canRate.model[canRate.currentIndex],allow:allow},
+                rs485:{baud:baud.model[baud.currentIndex],dataBits:bits.model[bits.currentIndex],
+                    parity:parity.currentText,stopBits:stops.model[stops.currentIndex]},workflow:current.workflow}
+    }
+    function applyForm() {
+        const p=readForm()
+        if (!p) { setMessage(false,"CAN 参数或允许 ID 无效"); return false }
+        const r=service.activateOfflineProject(p)
+        setMessage(r.ok,r.ok ? "已应用到本地模拟工程" : r.error)
+        return r.ok
+    }
+    function readFile(url) {
+        const r=service.importOfflineProject(url)
+        setMessage(r.ok, r.ok ? "已载入离线工程" : r.error)
+        if (r.ok) fill(service.activeOfflineProject)
+        return r.ok
+    }
+    Component.onCompleted: if (service) fill(service.activeOfflineProject)
+    FileDialog { id: openDialog; fileMode: FileDialog.OpenFile; nameFilters: ["JSON (*.json)"]; onAccepted: page.readFile(selectedFile) }
+    FileDialog {
+        id: saveDialog; fileMode: FileDialog.SaveFile; defaultSuffix:"json"; nameFilters:["JSON (*.json)"]
+        onAccepted: {
+            const p = page.readForm()
+            if (!p) { page.setMessage(false,"CAN 参数或允许 ID 无效"); return }
+            const r=page.service.exportOfflineProject(selectedFile,p)
+            page.setMessage(r.ok, r.ok ? "已保存离线工程" : r.error)
+        }
+    }
+    PageHeader { service:page.service; parentLabel:page.t("工程配置");parentPage:"engineering";pageTitle:page.t("参数配置") }
+    SectionCard {
+        Layout.fillWidth:true; title:page.t("离线工程"); glyph:"folder"
+        Text { Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.t("仅编辑本地工程。离开本页前请应用或另存；不会更改网络或设备。") }
+        GridLayout {
+            Layout.fillWidth:true;columns:2
+            Text { text:page.t("工程标识");color:WorkbenchStyle.ink }
+            FluTextBox { id:projectId;objectName:"offlineProjectId";Layout.fillWidth:true;maximumLength:48 }
+            Text { text:page.t("工程名称");color:WorkbenchStyle.ink }
+            FluTextBox { id:projectName;objectName:"offlineProjectName";Layout.fillWidth:true;maximumLength:64 }
+        }
+        Flow {
+            Layout.fillWidth:true; spacing:8
+            WorkbenchButton { text:page.t("打开工程");onClicked:openDialog.open() }
+            WorkbenchButton { text:page.t("另存工程");onClicked:saveDialog.open() }
+            WorkbenchButton { objectName:"applyOfflineProfile";text:page.t("本地应用");primary:true;onClicked:page.applyForm() }
+        }
+        Text { visible:page.messageKey!=="";Layout.fillWidth:true;wrapMode:Text.Wrap;text:page.t(page.messageKey);color:page.bad?WorkbenchStyle.danger:WorkbenchStyle.good }
+    }
+    SectionCard {
+        Layout.fillWidth:true; title:"Ethernet"
+        GridLayout {
+            Layout.fillWidth:true; columns:2
+            Text { text:page.t("地址模式");color:WorkbenchStyle.ink }
+            WorkbenchComboBox { id:mode;objectName:"ethernetMode";model:["DHCP","Static IPv4"] }
+            Text { visible:mode.currentIndex===1;text:"IPv4";color:WorkbenchStyle.ink }
+            FluTextBox { id:ip;objectName:"staticIp";visible:mode.currentIndex===1;Layout.fillWidth:true;placeholderText:"192.168.10.2" }
+            Text { visible:mode.currentIndex===1;text:page.t("子网掩码");color:WorkbenchStyle.ink }
+            FluTextBox { id:mask;objectName:"staticMask";visible:mode.currentIndex===1;Layout.fillWidth:true;placeholderText:"255.255.255.0" }
+            Text { visible:mode.currentIndex===1;text:page.t("网关");color:WorkbenchStyle.ink }
+            FluTextBox { id:gateway;objectName:"staticGateway";visible:mode.currentIndex===1;Layout.fillWidth:true;placeholderText:"192.168.10.1" }
+        }
+    }
+    SectionCard {
+        Layout.fillWidth:true;title:"CAN"
+        GridLayout {
+            Layout.fillWidth:true;columns:2
+            Text { text:"bit/s";color:WorkbenchStyle.ink }
+            WorkbenchComboBox { id:canRate;model:[125000,250000,500000,1000000] }
+            Text { text:page.t("允许 ID");color:WorkbenchStyle.ink }
+            FluTextBox { id:allowIds;objectName:"canAllowIds";Layout.fillWidth:true;placeholderText:"S:123, X:18FF0123";maximumLength:1024 }
+        }
+        Text { Layout.fillWidth:true;wrapMode:Text.Wrap;text:page.t("S 表示标准帧，X 表示扩展帧，ID 为十六进制。空列表不接收模拟帧。");color:WorkbenchStyle.muted }
+    }
+    SectionCard {
+        Layout.fillWidth:true;title:"RS-485"
+        GridLayout {
+            Layout.fillWidth:true;columns:2
+            Text { text:page.t("波特率");color:WorkbenchStyle.ink }
+            WorkbenchComboBox { id:baud;model:[1200,2400,4800,9600,19200,38400,57600,115200] }
+            Text { text:page.t("数据位");color:WorkbenchStyle.ink }
+            WorkbenchComboBox { id:bits;model:[7,8] }
+            Text { text:page.t("校验");color:WorkbenchStyle.ink }
+            WorkbenchComboBox { id:parity;model:["none","even","odd"] }
+            Text { text:page.t("停止位");color:WorkbenchStyle.ink }
+            WorkbenchComboBox { id:stops;model:[1,2] }
+        }
+    }
+}

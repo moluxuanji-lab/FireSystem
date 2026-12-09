@@ -5,6 +5,8 @@ set(APP_TARGET ${PROJECT_NAME}App)
 qt_add_library(${CORE_TARGET} STATIC
     core/I18nCatalog.h
     core/I18nCatalog.cpp
+    core/OfflineProject.h
+    core/OfflineProject.cpp
     core/WorkflowPreview.cpp
     core/WorkflowPreview.h
     core/SimulationJournal.cpp
@@ -70,6 +72,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/components/WorkbenchPage.qml
         qml/components/WorkbenchSidebar.qml
         qml/components/WorkbenchStyle.qml
+        qml/pages/ProjectProfilePage.qml
         qml/pages/WorkflowPreviewPage.qml
         qml/pages/SimulationLogsPage.qml
         qml/pages/LoginPage.qml

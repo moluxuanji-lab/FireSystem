@@ -1,6 +1,7 @@
 #include "SettingsService.h"
 #include "SimulationJournal.h"
 #include "WorkflowPreview.h"
+#include "OfflineProject.h"
 
 #include <QJsonArray>
 
@@ -235,6 +236,55 @@ QVariantMap SettingsService::issuedRecoveryRequest() const
     return m_issuedRecoveryReq.has_value() ? m_issuedRecoveryReq->toVariantMap() : QVariantMap{};
 }
 
+namespace {
+QString allowedLocalPath(const QUrl &url)
+{
+    const QString path = QDir::fromNativeSeparators(url.toLocalFile());
+    return url.isLocalFile() && url.host().isEmpty() && QDir::isAbsolutePath(path) && !path.startsWith("//")
+        ? path : QString();
+}
+}
+
+QVariantMap SettingsService::activeOfflineProject() const
+{
+    if (!unlocked()) return {};
+    return (m_activeProject.isEmpty() ? OfflineProject::defaults() : m_activeProject).toVariantMap();
+}
+
+QVariantMap SettingsService::activateOfflineProject(const QVariantMap &project)
+{
+    if (!pageAvailable(QStringLiteral("config"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const auto data = QJsonObject::fromVariantMap(project);
+    const auto reason = OfflineProject::error(data);
+    if (!reason.isEmpty()) return {{"ok", false}, {"error", reason}};
+    m_activeProject = data;
+    emit offlineProjectChanged();
+    return {{"ok", true}};
+}
+
+QVariantMap SettingsService::importOfflineProject(const QUrl &url)
+{
+    if (!pageAvailable(QStringLiteral("config"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const QString path=allowedLocalPath(url);
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return {{"ok", false}, {"error", QStringLiteral("无法读取文件，请重新选择本地文件。")}};
+    QString reason;
+    const auto data=readJsonFile(path,&reason);
+    return data ? activateOfflineProject(data->toVariantMap()) : QVariantMap{{"ok", false}, {"error",reason}};
+}
+
+QVariantMap SettingsService::exportOfflineProject(const QUrl &url, const QVariantMap &project) const
+{
+    if (!pageAvailable(QStringLiteral("config"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const auto data=QJsonObject::fromVariantMap(project);
+    QString reason=OfflineProject::error(data);
+    if (!reason.isEmpty()) return {{"ok",false},{"error",reason}};
+    const auto path=allowedLocalPath(url);
+    if (path.isEmpty() || !writeJsonFile(path,data,&reason))
+        return {{"ok", false}, {"error", reason.isEmpty() ? QStringLiteral("无法写入文件，请检查路径权限。") : reason}};
+    return {{"ok",true}};
+}
+
 QVariantMap SettingsService::simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const
 {
     if (!pageAvailable(QStringLiteral("workflow")))
@@ -317,6 +367,8 @@ void SettingsService::navigateTo(const QString &page)
 
 void SettingsService::refreshAccessAndClearTransients()
 {
+    m_activeProject = {};
+    emit offlineProjectChanged();
     m_pendingSettings.reset();
     m_accountSearchQuery.clear();
     m_issuedLicenseReq.reset();
@@ -453,7 +505,7 @@ std::optional<QJsonObject> SettingsService::readJsonFile(const QString &fileUrlO
         if (errorOut) *errorOut = QStringLiteral("请选择小于 256 KB 的演示 JSON 文件");
         return std::nullopt;
     }
-    const QByteArray bytes = file.readAll();
+    const QByteArray bytes = file.read(kMaxJsonImportBytes + 1);
     if (bytes.size() > kMaxJsonImportBytes) {
         if (errorOut) *errorOut = QStringLiteral("请选择小于 256 KB 的演示 JSON 文件");
         return std::nullopt;

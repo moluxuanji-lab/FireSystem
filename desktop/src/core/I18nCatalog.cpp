@@ -64,6 +64,31 @@ I18nCatalog::I18nCatalog(QObject *parent)
     add("流程草案无效", "Invalid workflow draft", "Недопустимый проект сценария", "Ungültiger Ablaufentwurf", "Projet de scénario non valide", "Borrador de flujo no válido");
     add("模拟输入无效", "Invalid simulated input", "Недопустимый модельный вход", "Ungültiger Simulationseingang", "Entrée simulée non valide", "Entrada simulada no válida");
 
+    add("离线工程", "Offline project", "Автономный проект", "Offline-Projekt", "Projet hors ligne", "Proyecto sin conexión");
+    add("仅编辑本地工程。离开本页前请应用或另存；不会更改网络或设备。", "Local project only. Apply or save before leaving. No network or device settings are changed.", "Только локальный проект. Примените или сохраните перед выходом. Сеть и устройства не изменяются.", "Nur lokales Projekt. Vor dem Verlassen anwenden oder speichern. Netzwerk und Geräte bleiben unverändert.", "Projet local uniquement. Appliquez ou enregistrez avant de quitter. Aucun changement réseau ou matériel.", "Proyecto local. Aplique o guarde antes de salir. No se modifica la red ni el equipo.");
+    add("工程标识", "Project ID", "ID проекта", "Projekt-ID", "ID du projet", "ID del proyecto");
+    add("工程名称", "Project name", "Имя проекта", "Projektname", "Nom du projet", "Nombre del proyecto");
+    add("打开工程", "Open project", "Открыть проект", "Projekt öffnen", "Ouvrir le projet", "Abrir proyecto");
+    add("另存工程", "Save project as…", "Сохранить проект как…", "Projekt speichern unter…", "Enregistrer le projet sous…", "Guardar proyecto como…");
+    add("本地应用", "Apply locally", "Применить локально", "Lokal anwenden", "Appliquer localement", "Aplicar localmente");
+    add("地址模式", "Address mode", "Режим адресации", "Adressmodus", "Mode d’adressage", "Modo de dirección");
+    add("子网掩码", "Subnet mask", "Маска подсети", "Subnetzmaske", "Masque de sous-réseau", "Máscara de subred");
+    add("网关", "Gateway", "Шлюз", "Gateway", "Passerelle", "Puerta de enlace");
+    add("允许 ID", "Allowed IDs", "Допустимые ID", "Zulässige IDs", "ID autorisés", "ID permitidos");
+    add("S 表示标准帧，X 表示扩展帧，ID 为十六进制。空列表不接收模拟帧。", "S: standard; X: extended. IDs in hex. An empty list accepts no simulated frames.", "S: стандартный, X: расширенный. ID в HEX. Пустой список не принимает модельные кадры.", "S: Standard, X: erweitert. IDs hexadezimal. Leere Liste akzeptiert keine simulierten Frames.", "S : standard ; X : étendu. ID en hexadécimal. Une liste vide refuse toute trame simulée.", "S: estándar; X: extendido. ID en hexadecimal. Una lista vacía no admite tramas simuladas.");
+    add("波特率", "Baud rate", "Скорость", "Baudrate", "Débit", "Baudios");
+    add("数据位", "Data bits", "Биты данных", "Datenbits", "Bits de données", "Bits de datos");
+    add("停止位", "Stop bits", "Стоп-биты", "Stoppbits", "Bits d’arrêt", "Bits de parada");
+    add("校验", "Parity", "Чётность", "Parität", "Parité", "Paridad");
+    add("已应用到本地模拟工程", "Applied to local simulation project", "Применено к локальной модели", "Auf lokales Simulationsprojekt angewendet", "Appliqué au projet simulé local", "Aplicado al proyecto simulado local");
+    add("已载入离线工程", "Offline project loaded", "Автономный проект загружен", "Offline-Projekt geladen", "Projet hors ligne chargé", "Proyecto sin conexión cargado");
+    add("已保存离线工程", "Offline project saved", "Автономный проект сохранён", "Offline-Projekt gespeichert", "Projet enregistré", "Proyecto guardado");
+    add("应用到当前离线工程", "Apply to current offline project", "Применить к текущему проекту", "Für aktuelles Offline-Projekt übernehmen", "Appliquer au projet local", "Aplicar al proyecto local");
+    add("离线工程格式或标识无效", "Invalid project format or identifier", "Недопустимый формат или ID проекта", "Ungültiges Projektformat oder Kennung", "Format ou identifiant du projet non valide", "Formato o ID del proyecto no válido");
+    add("以太网参数无效", "Invalid Ethernet settings", "Недопустимые параметры Ethernet", "Ungültige Ethernet-Einstellungen", "Paramètres Ethernet non valides", "Configuración Ethernet no válida");
+    add("CAN 参数或允许 ID 无效", "Invalid CAN settings or allowlist", "Недопустимые параметры или список ID CAN", "Ungültige CAN-Einstellungen oder ID-Liste", "Paramètres CAN ou liste d’ID non valides", "Configuración CAN o lista de ID no válida");
+    add("RS-485 参数无效", "Invalid RS-485 settings", "Недопустимые параметры RS-485", "Ungültige RS-485-Einstellungen", "Paramètres RS-485 non valides", "Configuración RS-485 no válida");
+
     // Shell, Navigation & Profile Control
     add("轨道消防上位机", "Rail fire protection console", "Пульт пожарной защиты поездов", "Bahnbrandschutz-Leitstand", "Console incendie ferroviaire", "Consola de incendios ferroviarios");
     add("设置", "Settings", "Настройки", "Einstellungen", "Paramètres", "Configuración");

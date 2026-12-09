@@ -127,6 +127,47 @@ TestCase {
         tryCompare(svc, "unlocked", false)
     }
 
+    function test_edit_save_switch_import_projects_without_rebuilding() {
+        const svc=SettingsTestFactory.createService()
+        const win=createTemporaryObject(mainComp,root,{service:svc})
+        verify(win !== null); verify(!svc.importOfflineProject("file:///missing").ok)
+        activateLicenseViaUi(win)
+        svc.navigateTo("config")
+        const loader=findChild(win.contentItem,"pageLoader")
+        tryCompare(loader.item,"objectName","projectProfilePage")
+        const p=loader.item
+        compare(findChild(p,"offlineProjectId").text,"demo-a")
+        findChild(p,"offlineProjectId").text="variant-b"
+        findChild(p,"offlineProjectName").text="Fixture B"
+        findChild(p,"ethernetMode").currentIndex=1
+        findChild(p,"staticIp").text="192.168.10.2"
+        findChild(p,"staticMask").text="255.255.255.0"
+        findChild(p,"staticGateway").text="192.168.10.1"
+        findChild(p,"canAllowIds").text="S:123, X:1ABCDE"
+        verify(p.applyForm())
+        compare(svc.activeOfflineProject.can.allow[1].id,0x1ABCDE)
+        const file=SettingsTestFactory.newTempFileUrl("project-b.json")
+        verify(svc.exportOfflineProject(file,p.readForm()).ok)
+        findChild(p,"staticMask").text="255.0.255.0"
+        verify(!p.applyForm());compare(svc.activeOfflineProject.ethernet.mask,"255.255.255.0")
+        verify(p.readFile(file));compare(findChild(p,"staticMask").text,"255.255.255.0")
+        svc.navigateTo("workflow")
+        const w=loader.item
+        findChild(w,"workflowChannel").currentIndex=1
+        findChild(w,"workflowThreshold").value=85
+        findChild(w,"applyWorkflowDraft").clicked()
+        tryCompare(loader.item,"objectName","projectProfilePage")
+        compare(svc.activeOfflineProject.workflow.channel,"T2")
+        compare(svc.activeOfflineProject.workflow.thresholdC,85)
+        verify(loader.item.readFile(file))
+        svc.navigateTo("workflow")
+        compare(findChild(loader.item,"workflowChannel").currentText,"T1")
+        compare(findChild(loader.item,"workflowThreshold").value,80)
+        svc.signOut()
+        compare(svc.activeOfflineProject.projectId,undefined)
+        verify(!svc.exportOfflineProject(file,{}).ok)
+    }
+
     function test_workflow_to_offline_log_viewer() {
         const svc = SettingsTestFactory.createService()
         const win = createTemporaryObject(mainComp, root, {service: svc})

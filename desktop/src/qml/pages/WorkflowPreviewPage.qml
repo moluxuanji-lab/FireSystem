@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import FluentUI
 import QtQuick.Layouts
 import "../components"
 
@@ -25,6 +26,12 @@ WorkbenchPage {
         const r = service.simulateWorkflow(draft(), frames)
         errorKey = r.ok ? "" : r.error
         snapshot = r.ok ? r.journal : null
+    }
+    Component.onCompleted: {
+        if (!service || !service.activeOfflineProject.workflow) return
+        const w=service.activeOfflineProject.workflow
+        tag.text=w.logicalInput; mapped.currentIndex=w.channel === "T2" ? 1 : 0
+        threshold.value=w.thresholdC; custom.text=w.logEvent
     }
     function resetResult() { snapshot = null; errorKey = "" }
     FileDialog {
@@ -68,22 +75,33 @@ WorkbenchPage {
                 onCurrentIndexChanged: page.resetResult()
             }
             Text { text: page.t("逻辑输入"); color: WorkbenchStyle.ink }
-            TextField {
+            FluTextBox {
                 id: tag; objectName: "workflowTag"; text: "cabinet.temperature"; maximumLength: 32
                 Layout.fillWidth: true; selectByMouse: true
                 onTextChanged: page.resetResult()
             }
             Text { text: page.t("阈值（≥ °C）"); color: WorkbenchStyle.ink }
-            SpinBox {
+            FluSpinBox {
                 id: threshold; objectName: "workflowThreshold"
                 from: -100; to: 250; value: 80; editable: true
                 onValueChanged: page.resetResult()
             }
             Text { text: page.t("自定义日志"); color: WorkbenchStyle.ink }
-            TextField {
+            FluTextBox {
                 id: custom; objectName: "workflowLogCode"; text: "USER.TEMP_HIGH"
                 placeholderText: "USER.…"; maximumLength: 44; Layout.fillWidth: true; selectByMouse: true
                 onTextChanged: page.resetResult()
+            }
+        }
+        WorkbenchButton {
+            objectName: "applyWorkflowDraft"
+            text: page.t("应用到当前离线工程")
+            onClicked: {
+                const p=Object.assign({}, page.service.activeOfflineProject)
+                p.workflow=page.draft()
+                const r=page.service.activateOfflineProject(p)
+                page.errorKey=r.ok ? "" : r.error
+                if (r.ok) page.service.navigateTo("config")
             }
         }
         Text {
@@ -99,9 +117,9 @@ WorkbenchPage {
         GridLayout {
             columns: 2
             Text { text: "T1 · °C"; color: WorkbenchStyle.ink }
-            SpinBox { id: sampleOne; objectName: "workflowSample1"; from: -100; to: 250; value: 80; editable: true; onValueChanged: page.resetResult() }
+            FluSpinBox { id: sampleOne; objectName: "workflowSample1"; from: -100; to: 250; value: 80; editable: true; onValueChanged: page.resetResult() }
             Text { text: "T2 · °C"; color: WorkbenchStyle.ink }
-            SpinBox { id: sampleTwo; objectName: "workflowSample2"; from: -100; to: 250; value: 25; editable: true; onValueChanged: page.resetResult() }
+            FluSpinBox { id: sampleTwo; objectName: "workflowSample2"; from: -100; to: 250; value: 25; editable: true; onValueChanged: page.resetResult() }
         }
         WorkbenchButton { objectName: "runWorkflowPreview"; primary: true; text: page.t("运行离线预览"); onClicked: page.replay() }
         Text {

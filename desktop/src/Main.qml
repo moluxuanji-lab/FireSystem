@@ -32,7 +32,8 @@ ApplicationWindow {
             : service.theme === "light" ? FluThemeType.Light : FluThemeType.System
     }
 
-    title: "FireSystem · " + tr("设置")
+    title: "FireSystem · " + tr(currentPage === "workflow" ? "流程设计" : currentPage === "logs" ? "日志与审计"
+        : currentPage === "config" || currentPage === "projects" ? "参数配置" : "设置")
     width: 1120
     height: 740
     minimumWidth: 720
@@ -84,6 +85,8 @@ ApplicationWindow {
             anchors.leftMargin: window.narrow ? 0 : sidebar.width
             sourceComponent: {
                 switch (window.currentPage) {
+                case "projects":
+                case "config": return projectProfile
                 case "workflow": return workflow
                 case "logs": return logs
                 case "login": return login
@@ -137,6 +140,7 @@ ApplicationWindow {
         }
     }
 
+    Component { id: projectProfile; ProjectProfilePage { service: window.service } }
     Component { id: workflow; WorkflowPreviewPage { service: window.service } }
     Component { id: logs; SimulationLogsPage { service: window.service } }
     Component { id: login; LoginPage { service: window.service } }

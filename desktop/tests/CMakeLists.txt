@@ -58,3 +58,7 @@ add_test(NAME tst_simulation_journal COMMAND tst_simulation_journal -o -,txt)
 add_executable(tst_workflow_preview tst_workflow_preview.cpp)
 target_link_libraries(tst_workflow_preview PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_workflow_preview COMMAND tst_workflow_preview -o -,txt)
+
+add_executable(tst_offline_project tst_offline_project.cpp)
+target_link_libraries(tst_offline_project PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_offline_project COMMAND tst_offline_project -o -,txt)
