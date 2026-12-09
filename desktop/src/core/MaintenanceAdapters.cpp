@@ -6,16 +6,25 @@ QVariantMap err(const char *e){return {{"ok",false},{"error",QString::fromLatin1
 QString sha(const QByteArray &b){return QString::fromLatin1(QCryptographicHash::hash(b,QCryptographicHash::Sha256).toHex());}
 }
 QVariantMap programFixture(const QByteArray &bytes,const ProbeRun &run){
-    // Device choice and allowed range come from a fixed *mock* board capability,
-    // not from an imported user profile. A staged file would always use the
-    // fixed basename "image.bin" (no interpolation of paths or user commands).
-    if(bytes.isEmpty()||bytes.size()>1024*1024||!run)return err("image-outside-probe-capability");
+    return programRegion(bytes,0x08000000u,1024u*1024u,run);
+}
+bool validF407Region(quint32 first,quint32 capacity){
+    // Use only whole sectors within the specified F407VG, never a partial sector
+    // whose erase could overwrite the adjacent application or bootloader.
+    constexpr quint32 base=0x08000000u, end=0x08100000u;
+    auto boundary=[](quint32 offset){return offset<=0x10000u ? (offset%0x4000u)==0 :
+                               (offset==0x20000u || (offset>0x20000u && offset%0x20000u==0));};
+    return first>=base && first<end && capacity>0 && capacity<=end-first &&
+           boundary(first-base) && boundary(first-base+capacity);
+}
+QVariantMap programRegion(const QByteArray &bytes,quint32 first,quint32 capacity,const ProbeRun &run){
+    if(!validF407Region(first,capacity)||bytes.isEmpty()||quint64(bytes.size())>capacity||!run)
+        return err("image-outside-probe-capability");
     ProbePlan plan{{"-Device","STM32F407VG","-If","SWD","-Speed","1000","-AutoConnect","1","-ExitOnError","1","-CommandFile","session.jlink"},
         {},bytes};
     const QByteArray size="0x"+QByteArray::number(bytes.size(),16);
     plan.commanderScript="h\nloadfile image.bin 0x08000000\nverifybin image.bin 0x08000000\nsavebin readback.bin 0x08000000 "+size+"\nexit\n";
-    // The application does not register a native runner. A mocked target with
-    // this capacity is not evidence of an actual chip, programmed board or UID.
+    plan.commanderScript.replace("0x08000000","0x"+QByteArray::number(first,16).rightJustified(8,'0'));
     const ProbeReceipt r=run(plan);
     if(!r.finished)return err("mock-probe-timeout");
     if(r.exitCode!=0)return err("probe-command-failed");

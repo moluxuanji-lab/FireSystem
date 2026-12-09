@@ -1,6 +1,9 @@
 /* Host I/O for the native_sim binary only. No sockets, SPI/J-Link or GPIO. */
 #include <stdio.h>
 #include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+int fs_sim_nv_enabled(void){const char *v=getenv("FIRESYSTEM_NATIVE_PERSISTENCE");return v&&strcmp(v,"1")==0;}
 #include <nsi_main.h>
 int fs_sim_read(char *line,unsigned capacity){
     unsigned used=0;int c;int too_long=0;

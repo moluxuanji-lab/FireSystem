@@ -37,8 +37,8 @@ ProbeRun commanderClient(const QString &exe,int timeoutMs,const QByteArray &offl
         return receipt;
     };
 }
-QVariantMap queryTerminal(QIODevice &io,const QString &cmd,int ms){
-    const QByteArray request=readOnlyCommand(cmd);
+static QVariantMap queryImpl(QIODevice &io,const QString &cmd,int ms,bool zephyrIdentity){
+    const QByteArray request=(zephyrIdentity&&cmd=="id")?QByteArray("fs_identity\r\n"):readOnlyCommand(cmd);
     if(request.isEmpty()||ms<1||ms>10000)return failure("unsupported-read-only-command");
     if(!io.isReadable()||!io.isWritable()||io.write(request)!=request.size())return failure("terminal-offline");
     QElapsedTimer elapsed;elapsed.start();TelnetDecoder decoder;qsizetype replied=0;
@@ -62,10 +62,11 @@ QVariantMap queryTerminal(QIODevice &io,const QString &cmd,int ms){
     }
     return failure("terminal-timeout");
 }
-QVariantMap queryTcpTerminal(const QHostAddress &host,quint16 port,const QString &cmd,int ms){
+QVariantMap queryTerminal(QIODevice &io,const QString &cmd,int ms){return queryImpl(io,cmd,ms,false);}
+QVariantMap queryTcpTerminal(const QHostAddress &host,quint16 port,const QString &cmd,int ms,bool zephyrIdentity){
     if(host.isNull()||host.isMulticast()||host==QHostAddress::Any||host==QHostAddress::AnyIPv4||host==QHostAddress::AnyIPv6||
        host==QHostAddress::Broadcast||!port||ms<1||ms>10000||readOnlyCommand(cmd).isEmpty())return failure("invalid-terminal-endpoint");
     QTcpSocket s;s.connectToHost(host,port);if(!s.waitForConnected(ms))return failure("terminal-connect-failed");
-    auto result=queryTerminal(s,cmd,ms);s.abort();return result;
+    auto result=queryImpl(s,cmd,ms,zephyrIdentity);s.abort();return result;
 }
 }

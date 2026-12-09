@@ -250,6 +250,18 @@ QString allowedLocalPath(const QUrl &url)
 }
 }
 
+QVariantMap SettingsService::selectToolProvider(const QString &id){
+    if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    auto r=m_registeredTools.select(id);emit virtualBenchChanged();return r;
+}
+QVariantMap SettingsService::registeredToolAction(const QString &op,const QVariantMap &args){
+    if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    auto r=m_registeredTools.run(op,args);QString error;
+    QJsonObject data{{"format","firesystem.maintenance-audit"},{"version",1},{"records",QJsonArray::fromVariantList(m_registeredTools.state()["history"].toList())}};
+    r["journalSaved"]=writeJsonFile(QDir(m_storageDir).filePath("maintenance-tools.audit.json"),data,&error);
+    if(!r["journalSaved"].toBool())r["journalError"]=error;
+    emit virtualBenchChanged();return r;
+}
 QVariantMap SettingsService::virtualAction(const QString &op,const QVariantMap &args)
 {
     if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
@@ -468,7 +480,7 @@ void SettingsService::navigateTo(const QString &page)
 
 void SettingsService::refreshAccessAndClearTransients()
 {
-    m_virtualBench.close();emit virtualBenchChanged();
+    m_virtualBench.close();m_registeredTools.reset();emit virtualBenchChanged();
     ++m_draftEpoch;m_uiDrafts.clear();m_activeProject = {};
     emit offlineProjectChanged();
     m_pendingSettings.reset();

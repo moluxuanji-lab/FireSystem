@@ -41,6 +41,39 @@ TestCase {
         tryCompare(win.service, "unlocked", true)
     }
 
+    function test_provider_selector_runs_real_clients_against_local_fixtures(){
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc})
+        activateLicenseViaUi(win)
+        const loader=findChild(win.contentItem,"pageLoader")
+        svc.navigateTo("terminal");let page=loader.item
+        const pick=findChild(page,"maintenanceProvider");pick.currentIndex=1;pick.activated(1)
+        compare(svc.maintenanceTools.route,"lab");compare(svc.virtualBench.connected,false)
+        findChild(page,"benchTerminalSend").clicked();verify(!page.rejected,page.latest)
+        compare(svc.maintenanceTools.identity.value,"00112233aabbccdd");verify(findChild(page,"registeredChipId").text.includes("不是真实芯片"))
+        if(SettingsTestFactory.evidenceDir()){wait(1600);grabImage(win.contentItem).save(SettingsTestFactory.evidenceDir()+"/isolated-terminal.png")}
+        svc.navigateTo("upgrade");page=loader.item;findChild(page,"benchProgram").clicked()
+        verify(!page.rejected,page.latest);compare(svc.maintenanceTools.last.readbackSha256.length,64)
+        svc.navigateTo("protocol");page=loader.item;findChild(page,"benchCanList").clicked();verify(!page.rejected,page.latest)
+        findChild(page,"benchCanOpen").clicked();verify(svc.maintenanceTools.canOpen)
+        findChild(page,"benchCan").clicked();verify(!page.rejected,page.latest);findChild(page,"benchCanRead").clicked()
+        verify(!page.rejected,page.latest);compare(svc.maintenanceTools.last.id,0x122);compare(svc.maintenanceTools.last.payload,"fe02")
+        if(SettingsTestFactory.evidenceDir()){wait(1600);grabImage(win.contentItem).save(SettingsTestFactory.evidenceDir()+"/isolated-can.png")}
+        const selector=findChild(page,"maintenanceProvider");selector.currentIndex=2;selector.activated(2)
+        compare(svc.maintenanceTools.route,"registered");verify(!svc.maintenanceTools.canOpen)
+        if(!svc.maintenanceTools.zlgAvailable){verify(findChild(page,"benchCanList").disabled);verify(findChild(page,"maintenanceProviderBoundary").text.includes("未连接设备"))}
+    }
+    function test_ack_paths_are_visible_and_reconcile_without_submit(){
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc});activateLicenseViaUi(win)
+        win.width=720;win.height=500;svc.navigateTo("monitor");let page=findChild(win.contentItem,"pageLoader").item
+        const start=findChild(page,"benchConnect"),install=findChild(page,"benchInstall"),mode=findChild(page,"benchOutcome"),label=findChild(page,"benchInstallOutcome")
+        for(const test of [[6,"已接收","accepted-unverified"],[7,"提交结果未知","unknown"]]){
+            if(!page.online)start.clicked();mode.currentIndex=test[0];install.clicked()
+            verify(page.rejected);verify(install.disabled);compare(svc.virtualBench.installState,test[2]);verify(label.visible&&label.text.includes(test[1]))
+            const xy=label.mapToItem(win.contentItem,0,0);verify(xy.y>=0&&xy.y<win.height,"status outside current viewport: "+xy.y)
+            if(SettingsTestFactory.evidenceDir()){wait(1600);const data=grabImage(win.contentItem);data.save(SettingsTestFactory.evidenceDir()+"/install-"+test[2]+"-720x500.png")}
+            start.clicked();compare(svc.virtualBench.installState,"verified");verify(!svc.virtualBench.pendingReadback)
+        }
+    }
     function test_two_separate_simulation_audits(){
         const svc=SettingsTestFactory.createService()
         const win=createTemporaryObject(mainComp,root,{service:svc})
@@ -524,7 +557,7 @@ TestCase {
         svc.navigateTo("config"); const wf=loader.item
         findChild(wf,"projectTemplate").currentIndex=0;findChild(wf,"applyTemplate").clicked()
         function wb(source,id,offset,codec,logical) {
-            findChild(wf,"bindingBus").currentIndex=source;findChild(wf,"bindingAddress").text=String(id);findChild(wf,"bindingOffset").value=offset
+            findChild(wf,"bindingBus").currentIndex=source;findChild(wf,"bindingAddress").text=source===2?String(id):"0x"+id.toString(16);findChild(wf,"bindingOffset").value=offset
             for(const set of [["bindingCodec",codec],["bindingInput",logical]]){
                 const c=findChild(wf,set[0]),i=c.model.indexOf(set[1]);verify(i>=0);c.currentIndex=i
             }

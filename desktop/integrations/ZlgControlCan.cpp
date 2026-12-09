@@ -1,4 +1,4 @@
-// Optional compile-only integration against the operator's licensed classic
+// Optional application provider built against the operator's licensed classic
 // ControlCAN SDK. No library load or hardware discovery occurs on startup.
 #if !defined(FIRESYSTEM_VCI_FIXTURE)
 #include <windows.h>

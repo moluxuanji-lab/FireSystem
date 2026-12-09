@@ -1,4 +1,4 @@
-# Native simulator: in-memory controller
+# Native simulator: process-isolated controller
 Only Zephyr's `native_sim/native/64` accepts the FSSIM/1 stream on standard
 input. This is a *virtual board*, not the serial shell, J-Link, Ethernet or CAN.
 All outputs are numeric state in RAM. Its immutable virtual capability schema
@@ -21,7 +21,7 @@ scan interval, counts, quality/TTL inputs, bounded outputs, flags, DAG and
 actions, followed by CRC-32. Revision 2 of this image includes bounded physical I/O names and structured
 alarm/log codes; the native controller resolves names itself; CRC detects accidental truncation, not authenticity.
 An invalid, truncated or busy RAM install preserves the old running generation.
-This is not reflash, nonvolatile persistence, or a physical comms test.
+This default volatile path is not reflash. An explicit simulated nonvolatile path is described below.
 
 Protocol: `id`, `install HEX`, `sample PHYSICAL-NAME-OR-INDEX SIGNED-VALUE`, `offline PHYSICAL-NAME-OR-INDEX`,
 `tick MILLISECONDS`, `status`, `end`. First tick is 0; subsequent ticks advance by multiples of the configured interval. A skipped
@@ -51,20 +51,24 @@ Run the following with those exports, not substitutes from the source directory:
     python3 firmware/app/sim/test_links.py --desktop EXE --controller NATIVE --evidence links.json
 
 ### Maintenance boundaries
-The desktop launches only its packaged stdio-only virtual controller. The J-Link
+The normal simulation route launches its packaged stdio-only virtual controller. The workbench also exposes scoped maintenance providers. The J-Link
 adapter constructs a bounded [SEGGER Commander](https://kb.segger.com/J-Link_Commander)
-batch plan with fixed staging filenames, verify and byte readback; only a fake
-runner is registered. A compatible physical device, Flash layout and driver
+batch plan with fixed staging filenames, verify and byte readback; the isolated test route launches a fixture. A fixed commissioned endpoint can be registered separately; the default build has none. A compatible physical device, Flash layout and driver
 remain to be separately verified. The CAN adapter uses typed classic frames and
 validates ID representation, DLC and bitrate, with independent controller readback.
 Real ZLG model and SDK are unconfirmed; consult the
 [manufacturer's SDK and manual](https://www.zlg.cn/index.php/can/down/down/id/39.html).
 The terminal uses a restricted [RFC 854 Telnet NVT](https://www.rfc-editor.org/rfc/rfc854.html)
-decoder (CR/LF, CR/NUL, escaped IAC, fragmented negotiation), in-memory peer and
-declared read-only commands. It is neither a live TCP connection nor an OS shell.
+decoder (CR/LF, CR/NUL, escaped IAC, fragmented negotiation), in-memory and actual loopback TCP peers and
+declared read-only commands. It is not an OS shell; no field connection was tested.
 
 FSC1 revision 2 optionally adds validated CAN / addressed RS‑485 field bindings. FSG1 revision 3 may carry bounded UTF-8 log text and a selected input capture; emitted NOTE / CONTEXT records include source quality and a value only when known. Older shapes without additions retain their previous versions. Verify the real GUI's exported mapping by passing its path to:
 
     python3 firmware/app/sim/test_mapped_inputs.py --desktop EXE --station NATIVE --project GUI_DIR/gui-bus-bound.json --evidence raw-frame-traces.json
 
-The virtual desktop companion can additionally retain a project in an atomic file; the Zephyr target remains an in-memory native_sim endpoint. See [desktop adapters and what was tested](../../../desktop/docs/transport-adapters.md) for actual process / client boundaries and deployment exclusions.
+The virtual desktop companion can additionally retain a project in an atomic file; the native Zephyr target can separately opt into a persistent simulated flash device. See [desktop adapters and what was tested](../../../desktop/docs/transport-adapters.md) for actual process / client boundaries and deployment exclusions.
+
+### Persistent virtual flash
+The Zephyr target uses FSSIM volatile RAM by default. With FIRESYSTEM_NATIVE_PERSISTENCE=1 and a private native_sim -flash=FILE, its native EEPROM/flash partition has two 16 KiB slots. Generation, bounded lengths, CRC and a last-written commit marker select the newest valid record after process restart. Both unreadable/corrupt slots do not create a fabricated project. This file-backed hardware model is not field flash wear or power-loss qualification. Only native_sim has the simulation endpoint and fault controls. project-read returns bounded contiguous chunks for independent desktop SHA-256 after an install ACK; lost ACK is a distinct unknown outcome.
+
+    python3 firmware/app/sim/test_nonvolatile.py --desktop EXE --station NATIVE --projects GUI_DIR --evidence native-flash.json

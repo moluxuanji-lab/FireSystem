@@ -38,7 +38,7 @@ private slots:
     }
     void ackWithoutReadbackIsNotSuccess(){
         VirtualWorkbench b;auto call=[&](QString op,QVariantMap a={}){return b.perform(op,a,p);};
-        QVERIFY(ok(call("start")));const auto accepted=call("install");QVERIFY(accepted["verified"].toBool());
+        QVERIFY(ok(call("start")));const auto accepted=call("install");QVERIFY(accepted["verified"].toBool());QCOMPARE(accepted["deviceReadbackSha256"].toString(),accepted["attemptedDigest"].toString());QVERIFY(accepted["readbackSize"].toInt()>32);
         const auto lost=call("install",{{"outcome","lost-readback"}});
         QVERIFY(!ok(lost));QVERIFY(lost["accepted"].toBool());QVERIFY(!lost["verified"].toBool());
         const auto failed=b.journal()["records"].toArray().last().toObject()["fields"].toObject();
@@ -46,6 +46,17 @@ private slots:
         QVERIFY(failed["accepted"].toBool());QVERIFY(!failed["verified"].toBool());QVERIFY(failed["target"].toString().isEmpty());
         const auto snap=b.snapshot();QVERIFY(!snap["connected"].toBool());QVERIFY(snap["targetDigest"].toString().isEmpty());
         QVERIFY(snap["inputMap"].toList().isEmpty());QVERIFY(ok(call("start")));QVERIFY(ok(call("install")));
+    }
+    void firstAckDroppedAfterDiskCommit(){
+        QTemporaryDir dir;VirtualWorkbench b;b.setOfflineStore(dir.path());
+        auto call=[&](QString op,QVariantMap args={}){return b.perform(op,args,p);};
+        QVERIFY(ok(call("start")));const auto lost=call("install",{{"outcome","lost-ack"}});
+        QVERIFY(!ok(lost));QVERIFY(lost["accepted"].isNull());QVERIFY(!lost["verified"].toBool());QCOMPARE(lost["outcome"].toString(),QString("unknown"));
+        QVERIFY(b.snapshot()["pendingReadback"].toBool());QVERIFY(b.snapshot()["targetProject"].toString().isEmpty());
+        const auto audit=b.journal()["records"].toArray().last().toObject()["fields"].toObject();QVERIFY(!audit.contains("accepted"));QCOMPARE(audit["attemptedProject"].toString(),QString("demo-a"));
+        const auto re=call("start");QVERIFY(re["reconciled"].toBool());QVERIFY(!b.snapshot()["pendingReadback"].toBool());
+        QCOMPARE(b.snapshot()["targetProject"].toString(),QString("demo-a"));QCOMPARE(b.snapshot()["installState"].toString(),QString("verified"));
+        QCOMPARE(b.snapshot()["targetDigest"].toString(),lost["attemptedDigest"].toString());
     }
     void tools(){
         VirtualWorkbench b;auto call=[&](QString op,QVariantMap a={}){return b.perform(op,a,p);};

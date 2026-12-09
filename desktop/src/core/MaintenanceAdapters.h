@@ -5,8 +5,8 @@
 #include <QVariantMap>
 #include <functional>
 namespace FireSystem::Maintenance {
-/* A provider owns its transport. This program registers only in-memory
- * executors. None of these classes starts processes, opens sockets or devices. */
+/* A provider owns its transport. The caller selects an isolated fixture or a commissioned endpoint.
+ * Building a plan alone does not start a transport. */
 struct ProbePlan {
     QStringList commanderArguments;
     QByteArray commanderScript;
@@ -14,6 +14,8 @@ struct ProbePlan {
 };
 struct ProbeReceipt {bool finished=false;int exitCode=-1;QByteArray readback;};
 using ProbeRun=std::function<ProbeReceipt(const ProbePlan &)>;
+bool validF407Region(quint32 first,quint32 capacity);
+QVariantMap programRegion(const QByteArray &bytes,quint32 first,quint32 capacity,const ProbeRun &executor);
 QVariantMap programFixture(const QByteArray &bytes,const ProbeRun &executor);
 
 struct ClassicCanFrame {quint32 id=0;bool extended=false;quint32 bitrate=0;QByteArray bytes;};

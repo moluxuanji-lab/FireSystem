@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AccountManager.h"
+#include "RegisteredTools.h"
 #include "I18nCatalog.h"
 #include "OfflineFileManager.h"
 #include "PreferencesManager.h"
@@ -29,6 +30,7 @@ class SettingsService : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantMap maintenanceTools READ maintenanceTools NOTIFY virtualBenchChanged)
     Q_PROPERTY(QVariantMap virtualBench READ virtualBench NOTIFY virtualBenchChanged)
     Q_PROPERTY(QString activeProjectDigest READ activeProjectDigest NOTIFY offlineProjectChanged)
     Q_PROPERTY(int draftEpoch READ draftEpoch NOTIFY offlineProjectChanged)
@@ -126,6 +128,9 @@ public:
     QString issuedRecoveryError() const { return m_issuedRecoveryError; }
     QString lastError() const { return m_lastError; }
 
+    QVariantMap maintenanceTools() const{return unlocked()?m_registeredTools.state():QVariantMap{};}
+    Q_INVOKABLE QVariantMap selectToolProvider(const QString &id);
+    Q_INVOKABLE QVariantMap registeredToolAction(const QString &verb,const QVariantMap &args);
     QVariantMap virtualBench() const {return unlocked()?m_virtualBench.snapshot():QVariantMap{};}
     Q_INVOKABLE QVariantMap virtualAction(const QString &op,const QVariantMap &args);
     int draftEpoch() const {return m_draftEpoch;}
@@ -229,6 +234,7 @@ private:
     TemplateReviewManager m_templates;
 
     VirtualWorkbench m_virtualBench;
+    RegisteredTools m_registeredTools;
     QJsonObject m_activeProject;
     int m_draftEpoch=0; QVariantMap m_uiDrafts;
     QString m_currentPage;

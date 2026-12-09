@@ -1,4 +1,4 @@
-#include "ControlCAN.h"
+#include "../../src/sim/vci/ControlCAN.h"
 #include <QByteArray>
 static bool open=false,active=false,initialized=false,ready=false;static VCI_CAN_OBJ received{};
 static bool address(DWORD t,DWORD i){return t==4&&i==7;}

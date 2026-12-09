@@ -63,7 +63,7 @@ VirtualWorkbench::VirtualWorkbench(){
     can=std::make_unique<Maintenance::VciCanPort>(std::move(ops));
 }
 VirtualWorkbench::~VirtualWorkbench(){close();}
-void VirtualWorkbench::close(){disconnectTransport();audit.clear();seq=0;drops=0;wall.invalidate();}
+void VirtualWorkbench::close(){disconnectTransport();installState="none";lastAttemptId.clear();lastAttemptDigest.clear();pendingProject={};audit.clear();seq=0;drops=0;wall.invalidate();}
 void VirtualWorkbench::disconnectTransport(){
     can->close();
     if(child.state()!=QProcess::NotRunning){
@@ -72,8 +72,50 @@ void VirtualWorkbench::disconnectTransport(){
     }
     identity.clear();imageStatus.clear();lastLinks.clear();appliedGraph={};targetProject.clear();targetName.clear();targetDigest.clear();firmware.clear();firmwareDigest.clear();
 }
+void VirtualWorkbench::clearObserved(){
+    imageStatus.clear();lastLinks.clear();appliedGraph={};targetName.clear();targetProject.clear();targetDigest.clear();
+}
+QVariantMap VirtualWorkbench::readActiveRecord(){
+    auto receipt=exchange("links");if(!receipt["ok"].toBool())return receipt;
+    const auto gen=values(receipt["lines"].toStringList().value(0))["generation"].toString();
+    const auto frame=exchange("project-read");if(!frame["ok"].toBool())return frame;
+    const auto lines=frame["lines"].toStringList();if(lines.size()<3||!lines[0].startsWith("IMAGE ")||lines.last()!="OK")return fail("malformed-project-readback");
+    const auto meta=values(lines[0]);bool sizeOk=false;const auto size=meta["size"].toString().toUInt(&sizeOk);
+    if(!sizeOk||size<4||size>8792||meta["generation"].toString()!=gen)return fail("inconsistent-project-readback");
+    QByteArray blob;blob.reserve(size);static const QRegularExpression hex("^[0-9a-f]{2,192}\\z");
+    for(int i=1;i<lines.size()-1;++i){const auto c=lines[i].split(' ');bool posOk=false;
+        if(c.size()!=3||c[0]!="BYTES"||c[1].toInt(&posOk)!=blob.size()||!posOk||c[2].size()%2||!hex.match(c[2]).hasMatch())return fail("malformed-project-chunk");
+        blob+=QByteArray::fromHex(c[2].toLatin1());if(blob.size()>int(size))return fail("oversized-project-readback");}
+    if(blob.size()!=int(size))return fail("incomplete-project-readback");
+    receipt["readbackSha256"]=digest(blob);receipt["readbackSize"]=size;return receipt;
+}
+bool VirtualWorkbench::readbackMatches(const QVariantMap &receipt,const QJsonObject &project,bool apply){
+    if(!receipt["ok"].toBool()||project.isEmpty())return false;
+    const auto image=compileSimulationProject(project);if(image.size()<4)return false;
+    const auto valuesMap=values(receipt.value("lines").toStringList().value(0));
+    bool a=false,b=false;auto crc=valuesMap["digest"].toString().toUInt(&a,16);auto generation=valuesMap["generation"].toString().toUInt(&b);
+    if(receipt["readbackSha256"].toString()!=digest(image)||!a||!b||!generation||qFromLittleEndian<quint32>(image.constData()+image.size()-4)!=crc)return false;
+    if(apply){lastLinks=receipt;targetProject=project["projectId"].toString();targetName=project["name"].toString();targetDigest=digest(image);
+        appliedGraph=project["workflow"].toObject();if(appliedGraph["format"]!="firesystem.scan-graph")appliedGraph=WorkflowPreview::asGraph(appliedGraph);}
+    return true;
+}
+QVariantMap VirtualWorkbench::reconcile(const QJsonObject &project){
+    auto read=readActiveRecord();const bool pending=!pendingProject.isEmpty();
+    if(!read["ok"].toBool()){
+        if(read["error"]=="no-project"){clearObserved();if(pending){installState="observed-empty";pendingProject={};}}
+        return read;
+    }
+    if(pending&&readbackMatches(read,pendingProject,true)){
+        pendingProject={};installState="verified";read["reconciled"]=true;read["restored"]=true;
+    }else{
+        if(pending){installState="observed-different";pendingProject={};}
+        if(readbackMatches(read,project,true)){if(!pending)installState="verified";read["restored"]=true;}
+        else{clearObserved();lastLinks=read;read["unidentifiedActiveProject"]=true;}
+    }
+    return read;
+}
 QVariantMap VirtualWorkbench::snapshot() const{
-    return {{"simulated",true},{"physical",false},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
+    return {{"simulated",true},{"physical",false},{"installState",installState},{"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest},{"pendingReadback",!pendingProject.isEmpty()},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
         {"targetProject",targetProject},{"targetName",targetName},{"targetDigest",targetDigest},{"inputMap",appliedGraph["inputs"].toArray().toVariantList()},{"links",lastLinks},{"status",imageStatus},{"firmwareSha256",firmwareDigest},
         {"events",audit},{"omitted",qulonglong(drops)}};
 }
@@ -89,6 +131,8 @@ QJsonObject VirtualWorkbench::journal() const {
         if(r.contains("attemptedProject")) {
             fields["attemptedProject"]=r["attemptedProject"].toString();
             fields["attemptedDigest"]=r["attemptedDigest"].toString();
+            fields["outcome"]=r["outcome"].toString();
+            if(r.contains("accepted")&&r["accepted"].isNull())fields.remove("accepted"); // unknown is not false
         }
         records.append(QJsonObject{{"timeMs",qint64(qMin<qint64>(e["elapsedMs"].toLongLong(),2147483647))},{"level",r["ok"].toBool()?"info":"error"},
             {"source","virtual-workbench"},{"event",e["operation"].toString()},{"detail",detail},{"fields",fields}});
@@ -103,7 +147,7 @@ QVariantMap VirtualWorkbench::observe(const QString &kind,const QVariantMap &r){
 QVariantMap VirtualWorkbench::exchange(const QByteArray &cmd){
     if(child.state()!=QProcess::Running)return fail("virtual-controller-offline");
     if(cmd.size()>18000||cmd.contains('\n')||cmd.contains('\r'))return fail("invalid-frame");
-    if(child.write(cmd+"\n")!=cmd.size()+1)return fail("virtual-write-failed");
+    const auto wrote=child.write(cmd+"\n");if(wrote!=cmd.size()+1){auto e=fail("virtual-write-failed");e["submitted"]=wrote>0;return e;}
     QElapsedTimer timeout;timeout.start();QStringList lines;unsigned omitted=0;
     while(timeout.elapsed()<600){
         while(child.canReadLine()){
@@ -117,7 +161,7 @@ QVariantMap VirtualWorkbench::exchange(const QByteArray &cmd){
     }
     // A timed-out stream cannot be reused without realigning response frames.
     child.kill();child.waitForFinished(200);identity.clear();imageStatus.clear();lastLinks.clear();targetProject.clear();targetName.clear();targetDigest.clear();
-    return fail("virtual-response-timeout");
+    appliedGraph={};auto timeoutError=fail("virtual-response-timeout");timeoutError["submitted"]=true;return timeoutError;
 }
 QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg,const QJsonObject &project){
     auto finish=[&](QVariantMap r){return observe(verb,r);};
@@ -132,24 +176,20 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
         child.start(path,args,QIODevice::ReadWrite);
         if(!child.waitForStarted(1500))return finish(fail("virtual-start-failed"));
         auto r=exchange("id");if(r.value("ok").toBool()){identity=values(r.value("lines").toStringList().value(0));identity["backend"]="portable-memory";identity["physical"]=false;}
-        if(r.value("ok").toBool()&&!storeDirectory.isEmpty()){
-            const auto links=exchange("links");if(links.value("ok").toBool()){
-                lastLinks=links;const auto image=compileSimulationProject(project);
-                bool ok=false;const auto info=values(links["lines"].toStringList().value(0));
-                const auto crc=info["digest"].toString().toUInt(&ok,16);
-                if(!image.isEmpty()&&ok&&crc==qFromLittleEndian<quint32>(image.constData()+image.size()-4)){
-                    targetProject=project["projectId"].toString();targetName=project["name"].toString();targetDigest=digest(image);
-                    appliedGraph=project["workflow"].toObject();if(appliedGraph["format"]!="firesystem.scan-graph")appliedGraph=WorkflowPreview::asGraph(appliedGraph);r["restored"]=true;
-                }else r["unidentifiedActiveProject"]=true;
-            }
+        if(r.value("ok").toBool()&&(!storeDirectory.isEmpty()||!pendingProject.isEmpty())){
+            const auto observed=reconcile(project);
+            if(observed.value("restored").toBool()){r["restored"]=true;r["reconciled"]=observed.value("reconciled");}
+            else if(observed["unidentifiedActiveProject"].toBool())r["unidentifiedActiveProject"]=true;
+            else if(!pendingProject.isEmpty())r["readbackError"]=observed["error"];
         }
         return finish(r);
     }
+    if(verb=="reconcile")return finish(reconcile(project));
     if(verb=="disconnect"){auto r=finish({{"ok",true}});disconnectTransport();return r;}
     if(child.state()!=QProcess::Running)return finish(fail("virtual-controller-offline"));
     const auto mode=arg.value("outcome","ok").toString();
-    if(!QStringList{"ok","failure","timeout","missing","cancel","unplug","lost-readback"}.contains(mode))return finish(fail("unsupported-outcome"));
-    if(mode=="lost-readback"&&verb!="install")return finish(fail("invalid-install-outcome"));
+    if(!QStringList{"ok","failure","timeout","missing","cancel","unplug","lost-readback","lost-ack"}.contains(mode))return finish(fail("unsupported-outcome"));
+    if((mode=="lost-readback"||mode=="lost-ack")&&verb!="install")return finish(fail("invalid-install-outcome"));
     if(mode=="missing")return finish(fail(verb=="program"?"jlink-provider-unavailable":verb.startsWith("can")?"zlg-driver-unavailable":"transport-provider-unavailable"));
     if(mode=="cancel")return finish(fail("operation-cancelled"));
     if(mode=="unplug"){auto r=finish(fail("simulated-device-disconnected"));disconnectTransport();return r;}
@@ -162,27 +202,28 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
         return finish(can->enable(slot,channel,bitrate));
     }
     if(verb=="install"){
+        if(!pendingProject.isEmpty())return finish(fail("reconcile-required-before-project-submit"));
         const auto image=compileSimulationProject(project);if(image.isEmpty())return finish(fail("invalid-project"));
-        auto r=exchange("project "+image.toHex()+(mode=="timeout"?" timeout":mode=="failure"?" interrupted":""));
+        lastAttemptId=project["projectId"].toString();lastAttemptDigest=digest(image);
+        auto r=exchange("project "+image.toHex()+(mode=="timeout"?" timeout":mode=="failure"?" interrupted":mode=="lost-ack"?" drop-sim-ack":""));
+        r["attemptedProject"]=lastAttemptId;r["attemptedDigest"]=lastAttemptDigest;
         if(r.value("ok").toBool()){
-            // An ACK does not attest to which project is actually live. Read back
-            // the independent endpoint CRC and generation before exposing mappings.
             if(mode=="lost-readback"){child.write("end\n");child.waitForFinished(500);}
-            const auto verify=exchange("links");
-            const auto info=values(verify.value("lines").toStringList().value(0));
-            bool crcValid=false;const quint32 actual=info.value("digest").toString().toUInt(&crcValid,16);
-            bool genValid=false;const quint32 generation=info.value("generation").toString().toUInt(&genValid);
-            const quint32 expected=qFromLittleEndian<quint32>(image.constData()+image.size()-4);
-            if(!verify.value("ok").toBool()||!crcValid||actual!=expected||!genValid||!generation){
-                imageStatus.clear();targetProject.clear();targetName.clear();targetDigest.clear();appliedGraph={};lastLinks.clear();
-                if(child.state()!=QProcess::Running)identity.clear();
-                return finish({{"ok",false},{"error","project-accepted-readback-unconfirmed"},{"accepted",true},{"verified",false},{"readbackError",verify.value("error")},{"attemptedProject",project["projectId"].toString()},{"attemptedDigest",digest(image)}});
+            const auto verify=readActiveRecord();
+            if(!readbackMatches(verify,project,true)){
+                pendingProject=project;clearObserved();if(child.state()!=QProcess::Running)identity.clear();
+                installState="accepted-unverified";r={{"ok",false},{"error","project-accepted-readback-unconfirmed"},
+                    {"accepted",true},{"verified",false},{"readbackError",verify.value("error")},
+                    {"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest}};
+            }else{
+                installState="verified";imageStatus.clear();r["deviceReadbackSha256"]=verify["readbackSha256"];r["readbackSize"]=verify["readbackSize"];r["accepted"]=true;r["verified"]=true;
+                r["generation"]=values(verify["lines"].toStringList().value(0))["generation"];
             }
-            targetProject=project["projectId"].toString();targetName=project["name"].toString();
-            targetDigest=digest(image);appliedGraph=project["workflow"].toObject();
-            if(appliedGraph["format"]!="firesystem.scan-graph")appliedGraph=WorkflowPreview::asGraph(appliedGraph);
-            imageStatus.clear();lastLinks=verify;r["accepted"]=true;r["verified"]=true;r["generation"]=generation;
-        }
+        }else if(r["submitted"].toBool()){
+            pendingProject=project;clearObserved();installState="unknown";r["accepted"]=QVariant();r["verified"]=false;
+            r["error"]="project-submit-outcome-unknown";
+        }else{installState="rejected";r["accepted"]=false;r["verified"]=false;}
+        r["outcome"]=installState;
         return finish(r);
     }
     if(verb=="program"){

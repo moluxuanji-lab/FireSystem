@@ -1,0 +1,4 @@
+/* Enlarged solely on the independent 2 MiB virtual flash; no hardware map. */
+&storage_partition {
+    reg = <0xfc000 0x8000>;
+};

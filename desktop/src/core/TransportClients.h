@@ -11,5 +11,5 @@ ProbeRun commanderClient(const QString &absoluteExecutable, int timeoutMs=30000,
 // rediscovery, retry, write verb, or credential handling. A socketpair, local
 // stream or TCP device can use the identical NVT protocol adapter.
 QVariantMap queryTerminal(QIODevice &stream,const QString &command,int timeoutMs);
-QVariantMap queryTcpTerminal(const QHostAddress &numericHost,quint16 port,const QString &command,int timeoutMs);
+QVariantMap queryTcpTerminal(const QHostAddress &numericHost,quint16 port,const QString &command,int timeoutMs,bool zephyrIdentity=false);
 }

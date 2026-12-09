@@ -36,8 +36,24 @@ private slots:
     void testSettingsExportImportV1AndLegacyV2();
     void testTemplateReviewAndI18n6LanguagesAndTheme();
     void testAccessGating();
+    void testArchiveFailurePreservesLastSession();
     void testOverflowAndTamperedStorageHardening();
 };
+
+void TestSettingsCore::testArchiveFailurePreservesLastSession(){
+    QTemporaryDir dir;QVERIFY(dir.isValid());SettingsService svc(dir.path(),1000);
+    const QString req=dir.filePath("r.json"),lic=dir.filePath("l.json");
+    QVERIFY(svc.signIn("debug","lince").isEmpty());QVERIFY(svc.exportLicenseRequestToFile(req));
+    QVERIFY(svc.importLicenseRequestForIssue(req));QVERIFY(svc.exportIssuedLicenseToFile(lic,"years",1,{}));QVERIFY(svc.importLicenseFromFile(lic));
+    QVERIFY(svc.virtualAction("start",{})["ok"].toBool());QVERIFY(svc.virtualAction("install",{})["ok"].toBool());
+    const auto previous=svc.savedSimulationJournal(false)["records"].toList();QCOMPARE(previous.size(),2);
+    svc.signOut();QVERIFY(svc.signIn("debug","lince").isEmpty());
+    QDir d(dir.path());QVERIFY(d.mkdir("virtual-previous.simlog.json"));
+    auto first=svc.virtualAction("start",{});QVERIFY(first["ok"].toBool());QVERIFY(!first["journalSaved"].toBool());
+    auto again=svc.virtualAction("status",{});QVERIFY(again["ok"].toBool());QVERIFY(!again["journalSaved"].toBool());QCOMPARE(svc.savedSimulationJournal(false)["records"].toList(),previous);
+    QVERIFY(d.rmdir("virtual-previous.simlog.json"));QVERIFY(svc.virtualAction("links",{})["journalSaved"].toBool());
+    QCOMPARE(svc.savedSimulationJournal(true)["records"].toList(),previous);QCOMPARE(svc.savedSimulationJournal(false)["records"].toList().size(),3);
+}
 
 void TestSettingsCore::testPbkdf2Sha256_600000Rounds()
 {

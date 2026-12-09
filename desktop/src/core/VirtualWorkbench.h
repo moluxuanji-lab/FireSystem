@@ -20,7 +20,12 @@ public:
     void setOfflineStore(const QString &directory){storeDirectory=directory;}
 private:
     void disconnectTransport();
-    QString storeDirectory;
+    QString storeDirectory,installState="none",lastAttemptId,lastAttemptDigest;
+    QJsonObject pendingProject;
+    void clearObserved();
+    QVariantMap readActiveRecord();
+    bool readbackMatches(const QVariantMap&,const QJsonObject&,bool apply);
+    QVariantMap reconcile(const QJsonObject& project);
     QVariantMap exchange(const QByteArray &cmd);
     QVariantMap observe(const QString &kind,const QVariantMap &result);
     std::unique_ptr<Maintenance::VciCanPort> can;

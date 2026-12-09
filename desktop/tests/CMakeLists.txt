@@ -123,3 +123,11 @@ target_include_directories(tst_vci_binding PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(tst_vci_binding PRIVATE FireSystemCore Qt6::Test)
 add_dependencies(tst_vci_binding fake_vci)
 add_test(NAME tst_vci_binding COMMAND ${CMAKE_COMMAND} -E env "FIRESYSTEM_FAKE_VCI=$<TARGET_FILE:fake_vci>" $<TARGET_FILE:tst_vci_binding> -o -,txt)
+
+add_executable(tst_registered_tools tst_registered_tools.cpp)
+target_link_libraries(tst_registered_tools PRIVATE FireSystemCore Qt6::Test)
+foreach(t tst_registered_tools tst_settings_ui)
+    add_dependencies(${t} FireSystemVirtualTerminalPeer FireSystemVirtualUsbcan FireSystemVirtualProbe)
+    add_custom_command(TARGET ${t} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualTerminalPeer> $<TARGET_FILE:FireSystemVirtualUsbcan> $<TARGET_FILE:FireSystemVirtualProbe> $<TARGET_FILE_DIR:${t}>)
+endforeach()
+add_test(NAME tst_registered_tools COMMAND tst_registered_tools -o -,txt)

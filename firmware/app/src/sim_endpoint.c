@@ -69,6 +69,19 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
         for(unsigned i=0;i<c->allowed;++i){snprintf(buf,sizeof buf,"FILTER %s id=%lu",c->allow[i]&0x80000000U?"ext":"std",(unsigned long)(c->allow[i]&0x7fffffffU));out(buf);}
         snprintf(buf,sizeof buf,"RS485 baud=%lu bits=%u parity=%u stop=%u",(unsigned long)c->baud,c->bits,c->parity,c->stop);out(buf);out("OK");return true;
     }
+    if(!strcmp(w[0],"project-read")&&n==1){
+        if(!station->commissioned){out("ERR no-project");return true;}
+        static const char hex[]="0123456789abcdef";
+        snprintf(buf,sizeof buf,"IMAGE size=%u generation=%lu",(unsigned)station->saved_len,(unsigned long)d->generation);out(buf);
+        char chunk[256];
+        for(size_t pos=0;pos<station->saved_len;pos+=96){
+            size_t k=station->saved_len-pos;if(k>96)k=96;
+            int used=snprintf(chunk,sizeof chunk,"BYTES %u ",(unsigned)pos);
+            for(size_t j=0;j<k;++j){uint8_t b=station->saved[pos+j];chunk[used++]=hex[b>>4];chunk[used++]=hex[b&15];}
+            chunk[used]=0;out(chunk);
+        }
+        out("OK");return true;
+    }
     if(!strcmp(w[0],"restart-sim")&&n==1){
         if(!station->commissioned){out("ERR no-project");return true;}
         result(fsc_apply(station,station->saved,station->saved_len,FSC_APPLY),out);return true;

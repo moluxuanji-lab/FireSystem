@@ -164,8 +164,8 @@ WorkbenchPage {
         GridLayout {Layout.fillWidth:true;columns:2
             Text {text:"来源";color:WorkbenchStyle.ink}
             WorkbenchComboBox {id:bus;objectName:"bindingBus";Layout.fillWidth:true;model:["标准 CAN","扩展 CAN","RS-485 模拟载荷"]}
-            Text {text:"帧 ID / 站号（十进制）";color:WorkbenchStyle.ink}
-            FluTextBox {id:key;objectName:"bindingAddress";Layout.fillWidth:true;text:"801";maximumLength:9}
+            Text {text:bus.currentIndex===2?"串口站号（十进制）":"CAN ID（0x 十六进制，或十进制）";color:WorkbenchStyle.ink}
+            FluTextBox {id:key;objectName:"bindingAddress";Layout.fillWidth:true;text:"0x321";maximumLength:10}
             Text {text:"首字节偏移";color:WorkbenchStyle.ink}
             FluSpinBox {id:bytePos;objectName:"bindingOffset";from:0;to:bus.currentIndex===2?31:7;editable:true}
             Text {text:"字段格式";color:WorkbenchStyle.ink}
@@ -174,16 +174,18 @@ WorkbenchPage {
             WorkbenchComboBox {id:logical;objectName:"bindingInput";Layout.fillWidth:true;model:page.service&&page.service.activeOfflineProject.workflow&&page.service.activeOfflineProject.workflow.inputs?page.service.activeOfflineProject.workflow.inputs.map(r=>r.id):[]}
         }
         WorkbenchButton {objectName:"bindingAdd";text:"添加／替换该输入映射";disabled:logical.currentIndex<0;onClicked:{
-            if(!/^[0-9]{1,9}$/.test(key.text)){page.setMessage(false,"帧 ID 或串口站号无效");return}
+            if(!(bus.currentIndex===2 ? /^[0-9]{1,3}$/.test(key.text.trim()) : /^(0x[0-9a-f]{1,8}|[0-9]{1,9})$/i.test(key.text.trim()))){page.setMessage(false,"帧 ID 或串口站号无效");return}
             const b={source:["std","ext","rs485"][bus.currentIndex],id:Number(key.text),offset:bytePos.value,codec:codec.currentText,input:logical.currentText}
             page.bindings=page.bindings.filter(r=>r.input!==b.input).concat([b])
         }}
         Repeater {model:page.bindings;delegate:RowLayout {
             required property var modelData
             Layout.fillWidth:true
-            Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.ink;text:modelData.source+" "+modelData.id+" ["+modelData.offset+", "+modelData.codec+"] → "+modelData.input}
+            Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.ink;text:modelData.source+" "+(modelData.source==="rs485"?modelData.id:"0x"+Number(modelData.id).toString(16).toUpperCase())+" ["+modelData.offset+", "+modelData.codec+"] → "+modelData.input}
             WorkbenchButton {text:"移除";onClicked:page.bindings=page.bindings.filter(r=>r.input!==modelData.input)}
         }}
+        WorkbenchButton {objectName:"applyBindingsHere";text:"应用工程参数与输入映射";onClicked:page.applyForm()}
+        Text {visible:page.messageKey!=="";Layout.fillWidth:true;wrapMode:Text.Wrap;text:page.t(page.messageKey);color:page.bad?WorkbenchStyle.danger:WorkbenchStyle.muted}
     }
 
 }
