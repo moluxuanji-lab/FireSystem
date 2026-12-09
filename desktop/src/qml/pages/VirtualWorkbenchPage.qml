@@ -91,12 +91,12 @@ WorkbenchPage {
             Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.bench.factoryProjectId?"已登记厂配："+page.bench.factoryProjectName:"未登记厂配；不能执行恢复出厂。"}
         }
         Dialog {
-            id:approveFactory;objectName:"benchProvisionDefaultsConfirm";modal:true
+            id:approveFactory;objectName:"benchProvisionDefaultsConfirm";modal:true;width:340
             property string imageDigest
             property string imageName
             title:"把当前版本登记为模拟设备的厂配？"
             standardButtons:Dialog.Ok|Dialog.Cancel
-            contentItem:Text {wrapMode:Text.WrapAnywhere;implicitWidth:300;color:WorkbenchStyle.ink
+            contentItem:Text {wrapMode:Text.WrapAnywhere;color:WorkbenchStyle.ink
                 text:"登记 "+approveFactory.imageName+" · SHA-256 "+approveFactory.imageDigest+"。不会安装工程，也不会影响真实设备。以后编辑桌面工程不会改变此厂配。"}
             onAccepted:page.run("provision-factory",{confirmed:true,expectedDigest:imageDigest})
         }
@@ -108,10 +108,10 @@ WorkbenchPage {
         Dialog {
             id:restore
             objectName:"benchDefaultsConfirm"
-            title:"恢复模拟设备的出厂配置？"
+            title:"恢复模拟设备的出厂配置？";width:320
             modal:true
             standardButtons:Dialog.Ok|Dialog.Cancel
-            contentItem:Text {wrapMode:Text.Wrap;implicitWidth:280;color:WorkbenchStyle.ink
+            contentItem:Text {wrapMode:Text.Wrap;color:WorkbenchStyle.ink
                 text:"将覆盖模拟设备的当前配置，并自动从设备读回核对。桌面工程和物理设备不受影响。"}
             onAccepted:{const r=page.run("restore-defaults",{confirmed:true,outcome:page.mode()});if(r.ok)page.latest="已恢复已登记厂配并读回核对 · "+r.deviceReadbackSha256.slice(0,12)}
         }
