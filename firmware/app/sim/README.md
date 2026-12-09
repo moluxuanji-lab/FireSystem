@@ -75,8 +75,9 @@ The Zephyr target uses FSSIM volatile RAM by default. With FIRESYSTEM_NATIVE_PER
 
 ### Restore the station's factory settings
 This is a controller operation, not loading a desktop project template. The
-local desktop companion receives its fixed, shipped simulation profile at
-startup; the real desktop working project remains unchanged. Native test
+local desktop companion receives an explicitly approved, separately stored copy
+of a project and its image checksum at startup. Without a registered baseline,
+restore is unavailable. The desktop working selection remains unchanged. Native test
 launchers provide a private binary FSC file with FIRESYSTEM_NATIVE_FACTORY_FILE.
 The restore command submits no replacement profile bytes. A station with no
 approved defaults or no deployed project refuses; active virtual outputs also

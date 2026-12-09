@@ -116,7 +116,7 @@ QVariantMap VirtualWorkbench::reconcile(const QJsonObject &project){
     return read;
 }
 QVariantMap VirtualWorkbench::snapshot() const{
-    return {{"simulated",true},{"physical",false},{"factoryProjectName",factoryProject["name"].toString()},{"installState",installState},{"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest},{"pendingReadback",!pendingProject.isEmpty()},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
+    return {{"simulated",true},{"physical",false},{"factoryProjectName",factoryProject["name"].toString()},{"factoryProjectId",factoryProject["projectId"].toString()},{"installState",installState},{"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest},{"pendingReadback",!pendingProject.isEmpty()},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
         {"targetProject",targetProject},{"targetName",targetName},{"targetDigest",targetDigest},{"inputMap",appliedGraph["inputs"].toArray().toVariantList()},{"links",lastLinks},{"status",imageStatus},{"firmwareSha256",firmwareDigest},
         {"events",audit},{"omitted",qulonglong(drops)}};
 }
@@ -166,6 +166,11 @@ QVariantMap VirtualWorkbench::exchange(const QByteArray &cmd){
 }
 QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg,const QJsonObject &project){
     auto finish=[&](QVariantMap r){return observe(verb,r);};
+    if(verb=="provision-factory"){
+        if(child.state()!=QProcess::NotRunning||!pendingProject.isEmpty()||arg.value("approvedDigest").toString().isEmpty()||factoryProject.isEmpty())
+            return finish(fail("factory-provisioning-unavailable"));
+        return finish({{"ok",true},{"attemptedProject",factoryProject["projectId"].toString()},{"attemptedDigest",arg.value("approvedDigest")}});
+    }
     if(verb=="start"){
         if(child.state()!=QProcess::NotRunning)return finish(fail("already-connected"));
         QString path=QDir(QCoreApplication::applicationDirPath()).filePath("FireSystemVirtualController");

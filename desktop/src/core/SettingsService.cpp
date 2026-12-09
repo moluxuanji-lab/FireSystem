@@ -276,13 +276,42 @@ QVariantMap SettingsService::virtualAction(const QString &op,const QVariantMap &
         preserved=last.has_value() && writeJsonFile(dir.filePath("virtual-previous.simlog.json"),*last,&error);
         if(preserved)m_priorAuditPending=false;
     }
-    if(op=="start"){
-        // Provision a deterministic demo-station factory baseline, independent
-        // of the desktop selection and not supplied by the restore command.
-        QFile f(":/qt/qml/FireSystem/UI/examples/projects/widetemp-sim.json");
-        if(f.open(QIODevice::ReadOnly))m_virtualBench.setFactoryProject(QJsonDocument::fromJson(f.read(kMaxJsonImportBytes)).object());
+    const QString seedPath=dir.filePath("virtual-factory.approved.json");
+    const QJsonObject selected=QJsonObject::fromVariantMap(activeOfflineProject());
+    auto sha=[](const QJsonObject &project){
+        const auto bytes=compileSimulationProject(project);
+        return bytes.isEmpty()?QString():QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+    };
+    QVariantMap r;
+    if(op=="provision-factory"){
+        const QVariantMap state=m_virtualBench.snapshot();
+        const QString expected=args.value("expectedDigest").toString(),actual=sha(selected);
+        if(state["connected"].toBool()||state["pendingReadback"].toBool()||
+           !args.value("confirmed").toBool()||actual.isEmpty()||expected!=actual)
+            return {{"ok",false},{"error",QStringLiteral("仅可在断开模拟设备并明确确认当前工程版本后登记厂配")}};
+        const QJsonObject approved{{"format","firesystem.approved-virtual-factory"},{"version",1},
+            {"imageSha256",actual},{"project",selected}};
+        if(!writeJsonFile(seedPath,approved,&error))return {{"ok",false},{"error",error}};
+        m_virtualBench.setFactoryProject(selected);
+        r=m_virtualBench.perform(op,{{"approvedDigest",actual}},selected);
+    }else{
+        bool factoryUnreadable=false;
+        if(op=="start"&&!m_virtualBench.snapshot()["connected"].toBool()){
+            // No product-specific fallback. The desk selection is intentionally
+            // ignored when opening an already-provisioned simulation device.
+            m_virtualBench.setFactoryProject({});
+            if(QFileInfo::exists(seedPath)){
+                const auto doc=readJsonFile(seedPath,&error);
+                const auto project=doc?(*doc)["project"].toObject():QJsonObject{};
+                const auto digest=sha(project);
+                if(doc&&(*doc)["format"]=="firesystem.approved-virtual-factory"&&(*doc)["version"].toInt()==1&&
+                    !digest.isEmpty()&&digest==(*doc)["imageSha256"].toString())m_virtualBench.setFactoryProject(project);
+                else factoryUnreadable=true;
+            }
+        }
+        r=m_virtualBench.perform(op,args,selected);
+        if(factoryUnreadable)r["factoryUnavailableReason"]="approved-virtual-factory-unreadable";
     }
-    auto r=m_virtualBench.perform(op,args,QJsonObject::fromVariantMap(activeOfflineProject()));
     const bool archived=preserved && writeJsonFile(path,m_virtualBench.journal(),&error);
     r["journalSaved"]=archived;if(!archived)r["journalError"]=error;
     emit virtualBenchChanged();return r;

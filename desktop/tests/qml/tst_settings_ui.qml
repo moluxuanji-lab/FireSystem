@@ -74,16 +74,26 @@ TestCase {
             start.clicked();compare(svc.virtualBench.installState,"verified");verify(!svc.virtualBench.pendingReadback)
         }
     }
-    function test_gui_restore_factory_is_not_template_load(){
-        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc});activateLicenseViaUi(win)
-        svc.navigateTo("monitor");const page=findChild(win.contentItem,"pageLoader").item
-        findChild(page,"benchConnect").clicked();findChild(page,"benchInstall").clicked()
-        const prior=svc.virtualBench.targetDigest, id=svc.activeOfflineProject.projectId
-        const b=findChild(page,"benchDefaults"), d=findChild(page,"benchDefaultsConfirm")
-        verify(!!b&&b.visible);b.clicked();verify(d.visible);d.reject();compare(svc.virtualBench.targetDigest,prior)
-        b.clicked();d.accept();verify(!page.rejected,page.latest)
-        compare(svc.virtualBench.installState,"verified");compare(svc.virtualBench.targetProject,"widetemp-sim")
-        verify(svc.virtualBench.targetDigest!==prior);compare(svc.activeOfflineProject.projectId,id)
+    function test_gui_provisions_and_restores_two_distinct_frozen_baselines(){
+        for(const pair of [["widetemp-sim","two-zone-sim"],["two-zone-sim","widetemp-sim"]]){
+            const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc});activateLicenseViaUi(win)
+            svc.navigateTo("monitor");const page=findChild(win.contentItem,"pageLoader").item
+            const start=findChild(page,"benchConnect"),install=findChild(page,"benchInstall")
+            const p=findChild(page,"benchProvisionDefaults"),approval=findChild(page,"benchProvisionDefaultsConfirm")
+            const b=findChild(page,"benchDefaults"), d=findChild(page,"benchDefaultsConfirm")
+            function select(id){const template=svc.readSimulationTemplate(id);verify(template.ok);verify(svc.activateOfflineProject(template.project).ok)}
+            compare(svc.virtualBench.factoryProjectId,"");verify(!b.visible)
+            select(pair[0]);const expected=svc.activeProjectDigest
+            p.clicked();verify(approval.visible);approval.reject();compare(svc.virtualBench.factoryProjectId,"")
+            p.clicked();approval.accept();verify(!page.rejected,page.latest);compare(svc.virtualBench.factoryProjectId,pair[0])
+            select(pair[1]);start.clicked();install.clicked();verify(!page.rejected,page.latest)
+            const prior=svc.virtualBench.targetDigest;verify(prior!==expected)
+            b.clicked();verify(d.visible);d.reject();compare(svc.virtualBench.targetDigest,prior)
+            b.clicked();d.accept();verify(!page.rejected,page.latest)
+            compare(svc.virtualBench.installState,"verified");compare(svc.virtualBench.targetProject,pair[0])
+            compare(svc.virtualBench.targetDigest,expected);compare(svc.activeOfflineProject.projectId,pair[1])
+            start.clicked();start.clicked();compare(svc.virtualBench.targetDigest,expected)
+        }
     }
     function test_two_separate_simulation_audits(){
         const svc=SettingsTestFactory.createService()

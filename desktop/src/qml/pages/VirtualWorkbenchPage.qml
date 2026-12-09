@@ -84,6 +84,22 @@ WorkbenchPage {
             WorkbenchButton {text:"能力边界";disabled:!page.online;onClicked:page.run("terminal",{line:"caps"})}
             WorkbenchButton {text:"通信参数读回";disabled:!page.online;onClicked:page.run("links")}
         }
+        RowLayout {
+            Layout.fillWidth:true
+            WorkbenchButton {objectName:"benchProvisionDefaults";visible:!page.online;text:page.bench.factoryProjectId?"更换已登记的模拟厂配":"登记当前工程为模拟厂配";
+                disabled:page.bench.pendingReadback;onClicked:{approveFactory.imageDigest=page.service.activeProjectDigest;approveFactory.imageName=page.service.activeOfflineProject.name;approveFactory.open()}}
+            Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.bench.factoryProjectId?"已登记厂配："+page.bench.factoryProjectName:"未登记厂配；不能执行恢复出厂。"}
+        }
+        Dialog {
+            id:approveFactory;objectName:"benchProvisionDefaultsConfirm";modal:true
+            property string imageDigest
+            property string imageName
+            title:"把当前版本登记为模拟设备的厂配？"
+            standardButtons:Dialog.Ok|Dialog.Cancel
+            contentItem:Text {wrapMode:Text.WrapAnywhere;implicitWidth:300;color:WorkbenchStyle.ink
+                text:"登记 "+approveFactory.imageName+" · SHA-256 "+approveFactory.imageDigest+"。不会安装工程，也不会影响真实设备。以后编辑桌面工程不会改变此厂配。"}
+            onAccepted:page.run("provision-factory",{confirmed:true,expectedDigest:imageDigest})
+        }
         RowLayout {visible:page.online&&!!page.bench.factoryProjectName
             Layout.fillWidth:true
             WorkbenchButton {objectName:"benchDefaults";text:"恢复出厂配置（模拟）";disabled:page.bench.pendingReadback;onClicked:restore.open()}
@@ -97,7 +113,7 @@ WorkbenchPage {
             standardButtons:Dialog.Ok|Dialog.Cancel
             contentItem:Text {wrapMode:Text.Wrap;implicitWidth:280;color:WorkbenchStyle.ink
                 text:"将覆盖模拟设备的当前配置，并自动从设备读回核对。桌面工程和物理设备不受影响。"}
-            onAccepted:page.run("restore-defaults",{confirmed:true,outcome:page.mode()})
+            onAccepted:{const r=page.run("restore-defaults",{confirmed:true,outcome:page.mode()});if(r.ok)page.latest="已恢复已登记厂配并读回核对 · "+r.deviceReadbackSha256.slice(0,12)}
         }
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;wrapMode:Text.Wrap;text:page.bench.status?.capturedUtc?"快照读取于 "+page.bench.status.capturedUtc:"尚未读取快照"}
         Repeater {model:page.bench.status?.rows||[]
