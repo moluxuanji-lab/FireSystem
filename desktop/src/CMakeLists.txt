@@ -5,6 +5,8 @@ set(APP_TARGET ${PROJECT_NAME}App)
 qt_add_library(${CORE_TARGET} STATIC
     core/I18nCatalog.h
     core/I18nCatalog.cpp
+    ../../common/preview/image.c
+    ../../common/preview/image.h
     ../../common/preview/scan.c
     ../../common/preview/scan.h
     core/GraphPreview.cpp

@@ -1,0 +1,85 @@
+#include "image.h"
+#include <string.h>
+#include <limits.h>
+
+static uint32_t crc32(const uint8_t *p,size_t n){
+    uint32_t v=UINT32_MAX;
+    for(size_t i=0;i<n;++i){v^=p[i];for(unsigned j=0;j<8;++j)v=(v>>1)^((v&1U)?0xedb88320U:0);}
+    return ~v;
+}
+static uint32_t read32(const uint8_t *b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
+static void put32(uint8_t *b,uint32_t v){for(unsigned k=0;k<4;++k)b[k]=(uint8_t)(v>>(8*k));}
+static size_t wire_size(const fsp_program *p){return 16U+5U*p->inputs+4U*p->outputs+p->flags+7U*p->nodes+7U*p->actions;}
+static bool profile_ok(const fsp_profile *g){
+    if(!g||!fsp_valid(&g->p)||g->scan_ms<1||g->scan_ms>1000)return false;
+    for(unsigned i=0;i<g->p.inputs;++i)if(!g->ttl[i]||g->ttl[i]>FSP_MAX_DURATION_MS)return false;
+    for(unsigned i=0;i<g->p.nodes;++i){
+        const fsp_node *n=&g->p.expr[i];
+        if((n->op==FSP_GE||n->op==FSP_EQ) && (n->argument < -1000000||n->argument>1000000||
+             (g->binary[n->a]&&(n->argument<0||n->argument>1))))return false;
+    }
+    return true;
+}
+size_t fsp_encode(const fsp_profile *g,uint8_t *b,size_t cap) {
+    if(!b||!profile_ok(g))return 0;
+    const fsp_program *p=&g->p;const size_t n=wire_size(p);if(n>cap)return 0;
+    memcpy(b,"FSG1",4);b[4]=1;b[5]=(uint8_t)g->scan_ms;b[6]=(uint8_t)(g->scan_ms>>8);
+    b[7]=p->inputs;b[8]=p->outputs;b[9]=p->flags;b[10]=p->nodes;b[11]=p->actions;
+    size_t off=12;
+    for(unsigned i=0;i<p->inputs;++i){b[off++]=g->binary[i];put32(b+off,g->ttl[i]);off+=4;}
+    for(unsigned i=0;i<p->outputs;++i){put32(b+off,p->max_pulse_ms[i]);off+=4;}
+    for(unsigned i=0;i<p->flags;++i)b[off++]=p->initial_flags[i];
+    for(unsigned i=0;i<p->nodes;++i){const fsp_node *x=&p->expr[i];b[off++]=x->op;b[off++]=x->a;b[off++]=x->b;put32(b+off,(uint32_t)x->argument);off+=4;}
+    for(unsigned i=0;i<p->actions;++i){const fsp_action *x=&p->act[i];b[off++]=x->op;b[off++]=x->when;b[off++]=x->target;put32(b+off,x->duration_ms);off+=4;}
+    put32(b+off,crc32(b,off));return n;
+}
+bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
+    if(!g||!b||size<16||size>FSP_IMAGE_LIMIT||memcmp(b,"FSG1",4)||b[4]!=1||
+       crc32(b,size-4)!=read32(b+size-4))return false;
+    memset(g,0,sizeof *g);fsp_program *p=&g->p;
+    g->scan_ms=(uint16_t)((uint16_t)b[5]|(uint16_t)b[6]<<8);
+    p->inputs=b[7];p->outputs=b[8];p->flags=b[9];p->nodes=b[10];p->actions=b[11];
+    if(p->inputs>FSP_INPUTS||p->outputs>FSP_OUTPUTS||p->flags>FSP_FLAGS||p->nodes>FSP_NODES||
+       p->actions>FSP_ACTIONS||wire_size(p)!=size)return false;
+    size_t off=12;
+    for(unsigned i=0;i<p->inputs;++i){if(b[off]>1)return false;g->binary[i]=b[off++]!=0;g->ttl[i]=read32(b+off);off+=4;}
+    for(unsigned i=0;i<p->outputs;++i){p->max_pulse_ms[i]=read32(b+off);off+=4;}
+    for(unsigned i=0;i<p->flags;++i){if(b[off]>1)return false;p->initial_flags[i]=b[off++]!=0;}
+    for(unsigned i=0;i<p->nodes;++i){fsp_node *x=&p->expr[i];x->op=b[off++];x->a=b[off++];x->b=b[off++];
+        uint32_t v=read32(b+off);x->argument=v<=INT32_MAX?(int32_t)v:-1-(int32_t)(UINT32_MAX-v);off+=4;}
+    for(unsigned i=0;i<p->actions;++i){fsp_action *x=&p->act[i];x->op=b[off++];x->when=b[off++];x->target=b[off++];x->duration_ms=read32(b+off);off+=4;}
+    return profile_ok(g);
+}
+void fsd_init(fsd_device *d){if(d) memset(d,0,sizeof *d);}
+const fsp_profile *fsd_active(const fsd_device *d){return d&&d->loaded?&d->bank[d->slot]:0;}
+fsd_result fsd_install(fsd_device *d,const uint8_t *b,size_t n){
+    if(!d)return FSD_BAD_IMAGE;
+    if(d->loaded){for(unsigned i=0;i<FSP_OUTPUTS;++i)if(d->state.outputs[i])return FSD_BUSY;}
+    const unsigned slot=d->slot^1U;fsp_profile *p=&d->bank[slot];
+    if(!fsp_decode(p,b,n))return FSD_BAD_IMAGE;
+    if(d->generation==UINT32_MAX)return FSD_BUSY;
+    if(fsp_reset(&p->p,&d->state)!=FSP_OK)return FSD_BAD_IMAGE;
+    memset(d->samples,0,sizeof d->samples);memset(d->staged,0,sizeof d->staged);memset(d->stamps,0,sizeof d->stamps);
+    d->slot=(uint8_t)slot;d->loaded=true;++d->generation;return FSD_OK;
+}
+fsd_result fsd_sample(fsd_device *d,unsigned n,bool valid,int32_t value){
+    const fsp_profile *g=fsd_active(d);if(!g)return FSD_NO_PROFILE;
+    if(n>=g->p.inputs || (valid&&(value< -1000000||value>1000000||(g->binary[n]&&(value<0||value>1)))))return FSD_INPUT;
+    if(d->staged[n])return FSD_DUPLICATE;
+    d->pending[n]=(fsp_input){valid,valid?value:0};d->staged[n]=true;return FSD_OK;
+}
+fsd_result fsd_advance(fsd_device *d,uint32_t now,fsp_events *events,uint32_t *stale){
+    if(events)events->count=0;
+    if(stale)*stale=0;
+    const fsp_profile *g=fsd_active(d);if(!g)return FSD_NO_PROFILE;
+    if(!events||!stale||now%g->scan_ms||(!d->state.initialized && now!=0)||
+       (d->state.initialized && (now<=d->state.last_ms||now-d->state.last_ms!=g->scan_ms)))return FSD_TIME;
+    fsp_input samples[FSP_INPUTS];uint32_t times[FSP_INPUTS],expired=0;memcpy(samples,d->samples,sizeof samples);memcpy(times,d->stamps,sizeof times);
+    for(unsigned i=0;i<g->p.inputs;++i){
+        if(d->staged[i]){samples[i]=d->pending[i];times[i]=now;}
+        if(samples[i].valid&&now-times[i]>=g->ttl[i]){samples[i]=(fsp_input){false,0};expired|=UINT32_C(1)<<i;}
+    }
+    const fsp_result result=fsp_scan(&g->p,&d->state,samples,now,events);
+    if(result!=FSP_OK && result!=FSP_CONFLICT)return FSD_GRAPH;
+    memcpy(d->samples,samples,sizeof samples);memcpy(d->stamps,times,sizeof times);memset(d->staged,0,sizeof d->staged);*stale=expired;return result==FSP_OK?FSD_OK:FSD_GRAPH;
+}

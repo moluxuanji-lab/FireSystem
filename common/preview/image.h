@@ -1,0 +1,31 @@
+#ifndef FIRESYSTEM_PREVIEW_IMAGE_H
+#define FIRESYSTEM_PREVIEW_IMAGE_H
+#include "scan.h"
+#include <stddef.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* FSG1 is a portable, little-endian virtual control image. CRC is a corruption
+ * check only. It is not a real-device configuration or a deployment format. */
+enum { FSP_IMAGE_LIMIT=2048 };
+typedef struct {fsp_program p;uint16_t scan_ms;uint32_t ttl[FSP_INPUTS];bool binary[FSP_INPUTS];} fsp_profile;
+typedef enum {FSD_OK,FSD_BAD_IMAGE,FSD_NO_PROFILE,FSD_INPUT,FSD_TIME,FSD_DUPLICATE,
+              FSD_BUSY,FSD_GRAPH,FSD_EMPTY} fsd_result;
+typedef struct {
+    fsp_profile bank[2];uint8_t slot;bool loaded;uint32_t generation;
+    fsp_state state;fsp_input samples[FSP_INPUTS];uint32_t stamps[FSP_INPUTS];
+    bool staged[FSP_INPUTS];fsp_input pending[FSP_INPUTS];
+} fsd_device;
+size_t fsp_encode(const fsp_profile *p,uint8_t *buf,size_t cap);
+bool fsp_decode(fsp_profile *dest,const uint8_t *buf,size_t size);
+void fsd_init(fsd_device *d);
+/* Installing never operates outputs. Reject a switch during an outstanding
+ * virtual action; any rejected image preserves the current profile and state. */
+fsd_result fsd_install(fsd_device *d,const uint8_t *buf,size_t size);
+fsd_result fsd_sample(fsd_device *d,unsigned input,bool valid,int32_t value);
+fsd_result fsd_advance(fsd_device *d,uint32_t now,fsp_events *events,uint32_t *stale_mask);
+const fsp_profile *fsd_active(const fsd_device *d);
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,0 +1,12 @@
+/* Host I/O for the native_sim binary only. No sockets, SPI/J-Link or GPIO. */
+#include <stdio.h>
+#include <limits.h>
+#include <nsi_main.h>
+int fs_sim_read(char *line,unsigned capacity){
+    unsigned used=0;int c;int too_long=0;
+    while((c=getchar())!=EOF&&c!='\n'){if(c=='\r')continue;if(c==0||used+1>=capacity)too_long=1;else line[used++]=(char)c;}
+    if(c==EOF&&!used&&!too_long)return -1;
+    line[used]=0;return too_long?-2:(int)used;
+}
+void fs_sim_write(const char *line){puts(line);fflush(stdout);}
+void fs_sim_exit(int code){nsi_exit(code);}

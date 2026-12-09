@@ -1,5 +1,5 @@
 #include "GraphPreview.h"
-#include "scan.h"
+#include "image.h"
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSet>
@@ -101,10 +101,17 @@ QString parse(const QJsonObject &d,Graph &g) {
     g.p.inputs=g.ins.size();g.p.outputs=g.outs.size();g.p.flags=g.flags.size();g.p.nodes=g.nodes.size();g.p.actions=g.actions.size();
     return fsp_valid(&g.p)?QString():bad("graph.bounds");
 }
+QByteArray image(const Graph &g) {
+    fsp_profile p{};p.p=g.p;p.scan_ms=g.scanMs;
+    for(int i=0;i<g.ins.size();++i){p.ttl[i]=g.ttl[i];p.binary[i]=g.binary[i];}
+    QByteArray bytes(FSP_IMAGE_LIMIT,0);const auto n=fsp_encode(&p,reinterpret_cast<uint8_t *>(bytes.data()),bytes.size());
+    bytes.resize(n);return bytes;
+}
 QJsonObject err(const QString &key,const QString &at={}) {
     return {{"ok",false},{"error",key},{"location",at}};
 }
 } // namespace
+QByteArray compileImage(const QJsonObject &graph){Graph g;return parse(graph,g).isEmpty()?image(g):QByteArray{};}
 QString error(const QJsonObject &graph) {Graph g;return parse(graph,g);}
 
 QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
@@ -122,8 +129,10 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
             return err(QStringLiteral("模拟输入无效"),"changes["+QString::number(timeline.size())+"]");
         updated.insert(input);prev=t;timeline.append({t,input,n,valid});
     }
-    fsp_state s{};fsp_reset(&g.p,&s);std::array<fsp_input,FSP_INPUTS> inputs{};
-    std::array<int,FSP_INPUTS> last{};QJsonArray records;
+    fsd_device device{};fsd_init(&device);const auto bytes=image(g);
+    if(fsd_install(&device,reinterpret_cast<const uint8_t *>(bytes.constData()),bytes.size())!=FSD_OK)
+        return err(QStringLiteral("流程图无效"),"image");
+    const auto &s=device.state;QJsonArray records;
     auto log=[&](int t,const QString &lvl,const QString &src,const QString &event,const QJsonObject &fields) {
         records.append(QJsonObject{{"timeMs",t},{"level",lvl},{"source",src},{"event",event},{"fields",fields},
             {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
@@ -132,18 +141,21 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
     int at=0;
     for(int now=0;now<=endMs;now+=g.scanMs){
         while(at<timeline.size()&&timeline[at].at==now){
-            const auto c=timeline[at++];inputs[c.input]={c.valid,c.value};last[c.input]=now;
+            const auto c=timeline[at++];
+            if(fsd_sample(&device,c.input,c.valid,c.value)!=FSD_OK)return err(QStringLiteral("模拟输入无效"),"sample");
             QJsonObject fields{{"input",g.ins[c.input]},{"physical",g.inputPins[c.input]},{"valid",c.valid}};
             if(c.valid)fields["value"]=c.value;
             log(now,"info","simulation","INPUT_SAMPLED",fields);
         }
-        for(int i=0;i<g.ins.size();++i){
-            if(inputs[i].valid&&now-last[i]>=g.ttl[i]){
-                inputs[i].valid=false;log(now,"warning","simulation","INPUT_STALE",{{"input",g.ins[i]},{"physical",g.inputPins[i]}});
-            }
+        fsp_events e{};uint32_t stale=0;const auto rc=fsd_advance(&device,uint32_t(now),&e,&stale);
+        if(rc!=FSD_OK){
+            auto fail=err(QStringLiteral("模拟流程冲突"),"t="+QString::number(now));QJsonArray ended;QJsonObject safe;
+            for(unsigned j=0;j<e.count;++j)if(e.data[j].expired)ended.append(g.outs[e.data[j].index]);
+            for(int i=0;i<g.outs.size();++i)safe[g.outs[i]]=s.outputs[i];
+            fail["expiredOutputs"]=ended;fail["outputs"]=safe;return fail;
         }
-        fsp_events e{};const auto rc=fsp_scan(&g.p,&s,inputs.data(),uint32_t(now),&e);
-        if(rc!=FSP_OK)return err(QStringLiteral("模拟流程冲突"),"t="+QString::number(now));
+        for(int i=0;i<g.ins.size();++i)if(stale&(UINT32_C(1)<<i))
+            log(now,"warning","simulation","INPUT_STALE",{{"input",g.ins[i]},{"physical",g.inputPins[i]}});
         for(unsigned j=0;j<e.count;++j){
             const auto hit=e.data[j];const int k=hit.index;
             if(hit.expired){log(now,"info","workflow","PULSE_FINISHED",{{"output",g.outs[k]},{"physical",g.outputPins[k]}});continue;}

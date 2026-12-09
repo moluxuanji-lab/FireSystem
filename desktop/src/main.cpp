@@ -10,9 +10,24 @@ Q_IMPORT_QML_PLUGIN(FluentUIPlugin)
 Q_IMPORT_QML_PLUGIN(FireSystem_UIPlugin)
 
 #include "core/SettingsService.h"
+#include "core/GraphPreview.h"
+#include <QFile>
+#include <QJsonDocument>
+#include <cstdio>
+#include <cstring>
 
 int main(int argc, char *argv[])
 {
+    if(argc==2 && std::strcmp(argv[1],"--compile-simulation")==0) {
+        QFile in,out;
+        if(!in.open(stdin,QIODevice::ReadOnly)||!out.open(stdout,QIODevice::WriteOnly))return 2;
+        const auto bytes=in.read(256*1024+1);if(bytes.size()>256*1024)return 3;
+        QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
+        if(error.error!=QJsonParseError::NoError||!doc.isObject())return 3;
+        const auto image=FireSystem::GraphPreview::compileImage(doc.object());
+        if(image.isEmpty()){std::fputs("Invalid simulation graph.\n",stderr);return 4;}
+        const auto hex=image.toHex()+'\n';return out.write(hex)==hex.size()&&out.flush()?0:5;
+    }
 #ifdef Q_OS_WIN
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
         qputenv("QT_QPA_PLATFORM", "windows:darkmode=2");
