@@ -35,7 +35,7 @@ bool readStore(){
     station.board.generation=rev;return true;
 }
 bool persistStore(){
-    QByteArray bytes(8,0);bytes.replace(0,4,"FSS2",4);
+    QByteArray bytes(8,0);std::memcpy(bytes.data(),"FSS2",4);
     qToLittleEndian<quint32>(station.board.generation,bytes.data()+4);
     bytes.append((const char*)station.saved,station.saved_len);
     const auto crc=fsp_crc32((const uint8_t*)bytes.constData(),bytes.size());
