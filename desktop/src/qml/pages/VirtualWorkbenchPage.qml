@@ -84,6 +84,21 @@ WorkbenchPage {
             WorkbenchButton {text:"能力边界";disabled:!page.online;onClicked:page.run("terminal",{line:"caps"})}
             WorkbenchButton {text:"通信参数读回";disabled:!page.online;onClicked:page.run("links")}
         }
+        RowLayout {visible:page.online&&!!page.bench.factoryProjectName
+            Layout.fillWidth:true
+            WorkbenchButton {objectName:"benchDefaults";text:"恢复出厂配置（模拟）";disabled:page.bench.pendingReadback;onClicked:restore.open()}
+            Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:"出厂基线："+(page.bench.factoryProjectName||"—")+"。不修改桌面工程。"}
+        }
+        Dialog {
+            id:restore
+            objectName:"benchDefaultsConfirm"
+            title:"恢复模拟设备的出厂配置？"
+            modal:true
+            standardButtons:Dialog.Ok|Dialog.Cancel
+            contentItem:Text {wrapMode:Text.Wrap;implicitWidth:280;color:WorkbenchStyle.ink
+                text:"将覆盖模拟设备的当前配置，并自动从设备读回核对。桌面工程和物理设备不受影响。"}
+            onAccepted:page.run("restore-defaults",{confirmed:true,outcome:page.mode()})
+        }
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;wrapMode:Text.Wrap;text:page.bench.status?.capturedUtc?"快照读取于 "+page.bench.status.capturedUtc:"尚未读取快照"}
         Repeater {model:page.bench.status?.rows||[]
             Text {required property var modelData;Layout.fillWidth:true;color:WorkbenchStyle.ink;text:(modelData.logical||modelData.type+" "+modelData.index)+(modelData.physical?" · "+modelData.physical:"")+"    "+(modelData.known?String(modelData.value??modelData.command):"未知 · 无有效采样")}}
@@ -107,12 +122,12 @@ WorkbenchPage {
         }
     }
     SectionCard {
-        Layout.fillWidth:true;visible:page.route==="upgrade";title:"镜像校验与模拟编程";glyph:"up"
-        Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:"只向虚拟探针的易失内存写入并读回校验；未调用 SEGGER SDK，不是实板烧写结果。"}
-        Text {Layout.fillWidth:true;elide:Text.ElideMiddle;color:WorkbenchStyle.ink;text:page.binaryFile.toString()||"未选择本地 .bin，将使用内置演示镜像"}
+        Layout.fillWidth:true;visible:page.route==="upgrade";title:page.installedProvider?"已登记目标 · 设备写入与校验":page.externalProvider?"隔离联调 · 探针客户端":"镜像校验与模拟编程";glyph:"up"
+        Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.installedProvider?"会向已登记设备写入已批准的镜像。请按现场规程核对目标及应用分区；无演示镜像。":page.externalProvider?"独立进程替身，仅验证客户端，不连接真实设备。":"只向虚拟探针写入并读回，不连接真实设备。"}
+        Text {Layout.fillWidth:true;elide:Text.ElideMiddle;color:WorkbenchStyle.ink;text:page.binaryFile.toString()||(page.installedProvider?"请先选择已批准的本地 .bin，无演示镜像":"未选择本地 .bin，将使用内置演示镜像")}
         Flow {Layout.fillWidth:true;spacing:8
             WorkbenchButton {text:"选择 .bin";onClicked:file.open()}
-            WorkbenchButton {objectName:"benchProgram";text:page.installedProvider?"写入已登记镜像并校验":page.externalProvider?"运行探针替身并校验":"模拟写入并校验";disabled:!page.canUseTool;primary:true;onClicked:page.run("program",{file:page.binaryFile,fixture:!page.binaryFile.toString(),outcome:page.mode()})}
+            WorkbenchButton {objectName:"benchProgram";text:page.installedProvider?"写入已登记镜像并校验":page.externalProvider?"运行探针替身并校验":"模拟写入并校验";disabled:!page.canUseTool||(page.installedProvider&&!page.binaryFile.toString());primary:true;onClicked:page.run("program",{file:page.binaryFile,fixture:!page.binaryFile.toString(),outcome:page.mode()})}
         }
         Receipt {}
         Text {Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;color:WorkbenchStyle.muted;text:"最后核实的镜像："+(page.externalProvider?(page.providers.last?.readbackSha256||"—"):(page.bench.firmwareSha256||"—"))}

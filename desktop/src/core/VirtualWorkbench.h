@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QTemporaryFile>
 #include <QVariantMap>
 #include <QVariantList>
 namespace FireSystem {
@@ -17,11 +18,13 @@ public:
     QVariantMap snapshot() const;
     QJsonObject journal() const;
     void close();
+    void setFactoryProject(const QJsonObject &p){factoryProject=p;}
     void setOfflineStore(const QString &directory){storeDirectory=directory;}
 private:
     void disconnectTransport();
     QString storeDirectory,installState="none",lastAttemptId,lastAttemptDigest;
-    QJsonObject pendingProject;
+    QJsonObject pendingProject,factoryProject;
+    QTemporaryFile factoryStage;
     void clearObserved();
     QVariantMap readActiveRecord();
     bool readbackMatches(const QVariantMap&,const QJsonObject&,bool apply);

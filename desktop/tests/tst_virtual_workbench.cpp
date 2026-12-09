@@ -1,5 +1,7 @@
 #include "core/VirtualWorkbench.h"
 #include "core/OfflineProject.h"
+#include "core/ProjectImage.h"
+#include <QCryptographicHash>
 #include <QTest>
 #include <QTemporaryDir>
 #include <QFile>
@@ -57,6 +59,33 @@ private slots:
         const auto re=call("start");QVERIFY(re["reconciled"].toBool());QVERIFY(!b.snapshot()["pendingReadback"].toBool());
         QCOMPARE(b.snapshot()["targetProject"].toString(),QString("demo-a"));QCOMPARE(b.snapshot()["installState"].toString(),QString("verified"));
         QCOMPARE(b.snapshot()["targetDigest"].toString(),lost["attemptedDigest"].toString());
+    }
+    void explicitFactoryRestore(){
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        auto defaults=p;defaults["projectId"]="factory-fixture";defaults["name"]="Immutable fixture";
+        auto serial=defaults["rs485"].toObject();serial["baud"]=115200;defaults["rs485"]=serial;
+        const auto wire=compileSimulationProject(defaults),old=compileSimulationProject(p);
+        QVERIFY(!wire.isEmpty()&&wire!=old);
+        const auto hash=QString::fromLatin1(QCryptographicHash::hash(wire,QCryptographicHash::Sha256).toHex());
+        {
+            VirtualWorkbench b;b.setOfflineStore(dir.path());b.setFactoryProject(defaults);
+            auto op=[&](QString n,QVariantMap arg={}){return b.perform(n,arg,p);};
+            QVERIFY(ok(op("start")));QVERIFY(ok(op("install")));QVERIFY(!ok(op("restore-defaults")));
+            const auto prev=b.snapshot()["targetDigest"];QVERIFY(prev.toString()!=hash);
+            QVERIFY(!ok(op("restore-defaults",{{"confirmed",true},{"outcome","failure"}})));QCOMPARE(b.snapshot()["targetDigest"],prev);
+            auto lost=op("restore-defaults",{{"confirmed",true},{"outcome","lost-readback"}});
+            QVERIFY(!ok(lost));QVERIFY(lost["accepted"].toBool());QVERIFY(!lost["verified"].toBool());
+            QVERIFY(op("start")["reconciled"].toBool());QCOMPARE(b.snapshot()["targetDigest"].toString(),hash);
+            QVERIFY(ok(op("install")));
+            const auto r=op("restore-defaults",{{"confirmed",true}});
+            QVERIFY(ok(r));QVERIFY(r["verified"].toBool());QCOMPARE(r["generation"].toString(),"4");QCOMPARE(r["deviceReadbackSha256"].toString(),hash);
+        }
+        {
+            VirtualWorkbench b;b.setOfflineStore(dir.path());b.setFactoryProject(defaults);
+            QVERIFY(ok(b.perform("start",{},p)));
+            QCOMPARE(b.snapshot()["targetDigest"].toString(),hash);
+            QVERIFY(b.perform("links",{},p)["lines"].toStringList().first().contains("generation=4"));
+        }
     }
     void tools(){
         VirtualWorkbench b;auto call=[&](QString op,QVariantMap a={}){return b.perform(op,a,p);};

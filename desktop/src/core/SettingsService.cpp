@@ -276,6 +276,12 @@ QVariantMap SettingsService::virtualAction(const QString &op,const QVariantMap &
         preserved=last.has_value() && writeJsonFile(dir.filePath("virtual-previous.simlog.json"),*last,&error);
         if(preserved)m_priorAuditPending=false;
     }
+    if(op=="start"){
+        // Provision a deterministic demo-station factory baseline, independent
+        // of the desktop selection and not supplied by the restore command.
+        QFile f(":/qt/qml/FireSystem/UI/examples/projects/widetemp-sim.json");
+        if(f.open(QIODevice::ReadOnly))m_virtualBench.setFactoryProject(QJsonDocument::fromJson(f.read(kMaxJsonImportBytes)).object());
+    }
     auto r=m_virtualBench.perform(op,args,QJsonObject::fromVariantMap(activeOfflineProject()));
     const bool archived=preserved && writeJsonFile(path,m_virtualBench.journal(),&error);
     r["journalSaved"]=archived;if(!archived)r["journalError"]=error;

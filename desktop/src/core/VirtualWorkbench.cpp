@@ -71,6 +71,7 @@ void VirtualWorkbench::disconnectTransport(){
         if(!child.waitForFinished(300)){child.kill();child.waitForFinished(300);}
     }
     identity.clear();imageStatus.clear();lastLinks.clear();appliedGraph={};targetProject.clear();targetName.clear();targetDigest.clear();firmware.clear();firmwareDigest.clear();
+    if(factoryStage.isOpen())factoryStage.close();
 }
 void VirtualWorkbench::clearObserved(){
     imageStatus.clear();lastLinks.clear();appliedGraph={};targetName.clear();targetProject.clear();targetDigest.clear();
@@ -109,13 +110,13 @@ QVariantMap VirtualWorkbench::reconcile(const QJsonObject &project){
         pendingProject={};installState="verified";read["reconciled"]=true;read["restored"]=true;
     }else{
         if(pending){installState="observed-different";pendingProject={};}
-        if(readbackMatches(read,project,true)){if(!pending)installState="verified";read["restored"]=true;}
+        if(readbackMatches(read,project,true)||readbackMatches(read,factoryProject,true)){if(!pending)installState="verified";read["restored"]=true;}
         else{clearObserved();lastLinks=read;read["unidentifiedActiveProject"]=true;}
     }
     return read;
 }
 QVariantMap VirtualWorkbench::snapshot() const{
-    return {{"simulated",true},{"physical",false},{"installState",installState},{"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest},{"pendingReadback",!pendingProject.isEmpty()},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
+    return {{"simulated",true},{"physical",false},{"factoryProjectName",factoryProject["name"].toString()},{"installState",installState},{"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest},{"pendingReadback",!pendingProject.isEmpty()},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
         {"targetProject",targetProject},{"targetName",targetName},{"targetDigest",targetDigest},{"inputMap",appliedGraph["inputs"].toArray().toVariantList()},{"links",lastLinks},{"status",imageStatus},{"firmwareSha256",firmwareDigest},
         {"events",audit},{"omitted",qulonglong(drops)}};
 }
@@ -173,6 +174,14 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
 #endif
         if(!QFileInfo(path).isExecutable())return finish(fail("bundled-virtual-controller-missing"));
         QStringList args;if(!storeDirectory.isEmpty())args={"--offline-state",QDir(storeDirectory).filePath("virtual-controller.fsc")};
+        if(!factoryProject.isEmpty()){
+            const auto bytes=compileSimulationProject(factoryProject);
+            if(bytes.isEmpty()||!factoryStage.open()||!factoryStage.resize(0)||!factoryStage.seek(0)||
+               factoryStage.write(bytes)!=bytes.size()||!factoryStage.flush()){
+                factoryStage.close();return finish(fail("factory-profile-unavailable"));}
+            const QString fixture=factoryStage.fileName();factoryStage.close();
+            args<<"--factory"<<fixture;
+        }
         child.start(path,args,QIODevice::ReadWrite);
         if(!child.waitForStarted(1500))return finish(fail("virtual-start-failed"));
         auto r=exchange("id");if(r.value("ok").toBool()){identity=values(r.value("lines").toStringList().value(0));identity["backend"]="portable-memory";identity["physical"]=false;}
@@ -189,7 +198,7 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
     if(child.state()!=QProcess::Running)return finish(fail("virtual-controller-offline"));
     const auto mode=arg.value("outcome","ok").toString();
     if(!QStringList{"ok","failure","timeout","missing","cancel","unplug","lost-readback","lost-ack"}.contains(mode))return finish(fail("unsupported-outcome"));
-    if((mode=="lost-readback"||mode=="lost-ack")&&verb!="install")return finish(fail("invalid-install-outcome"));
+    if((mode=="lost-readback"||mode=="lost-ack")&&verb!="install"&&verb!="restore-defaults")return finish(fail("invalid-install-outcome"));
     if(mode=="missing")return finish(fail(verb=="program"?"jlink-provider-unavailable":verb.startsWith("can")?"zlg-driver-unavailable":"transport-provider-unavailable"));
     if(mode=="cancel")return finish(fail("operation-cancelled"));
     if(mode=="unplug"){auto r=finish(fail("simulated-device-disconnected"));disconnectTransport();return r;}
@@ -201,17 +210,21 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
            !number(arg.value("bitrate"),1,1000000,&bitrate))return finish(fail("invalid-can-configuration"));
         return finish(can->enable(slot,channel,bitrate));
     }
-    if(verb=="install"){
+    if(verb=="install"||verb=="restore-defaults"){
+        const bool restore=verb=="restore-defaults";
+        if(restore&&(!arg.value("confirmed").toBool()||factoryProject.isEmpty()))
+            return finish(fail("factory-profile-confirmation-required"));
+        const auto desired=restore?factoryProject:project;
         if(!pendingProject.isEmpty())return finish(fail("reconcile-required-before-project-submit"));
-        const auto image=compileSimulationProject(project);if(image.isEmpty())return finish(fail("invalid-project"));
-        lastAttemptId=project["projectId"].toString();lastAttemptDigest=digest(image);
-        auto r=exchange("project "+image.toHex()+(mode=="timeout"?" timeout":mode=="failure"?" interrupted":mode=="lost-ack"?" drop-sim-ack":""));
+        const auto image=compileSimulationProject(desired);if(image.isEmpty())return finish(fail("invalid-project"));
+        lastAttemptId=desired["projectId"].toString();lastAttemptDigest=digest(image);
+        auto r=exchange((restore?QByteArray("restore-defaults"):QByteArray("project ")+image.toHex())+(mode=="timeout"?" timeout":mode=="failure"?" interrupted":mode=="lost-ack"?" drop-sim-ack":""));
         r["attemptedProject"]=lastAttemptId;r["attemptedDigest"]=lastAttemptDigest;
         if(r.value("ok").toBool()){
             if(mode=="lost-readback"){child.write("end\n");child.waitForFinished(500);}
             const auto verify=readActiveRecord();
-            if(!readbackMatches(verify,project,true)){
-                pendingProject=project;clearObserved();if(child.state()!=QProcess::Running)identity.clear();
+            if(!readbackMatches(verify,desired,true)){
+                pendingProject=desired;clearObserved();if(child.state()!=QProcess::Running)identity.clear();
                 installState="accepted-unverified";r={{"ok",false},{"error","project-accepted-readback-unconfirmed"},
                     {"accepted",true},{"verified",false},{"readbackError",verify.value("error")},
                     {"attemptedProject",lastAttemptId},{"attemptedDigest",lastAttemptDigest}};
@@ -220,7 +233,7 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
                 r["generation"]=values(verify["lines"].toStringList().value(0))["generation"];
             }
         }else if(r["submitted"].toBool()){
-            pendingProject=project;clearObserved();installState="unknown";r["accepted"]=QVariant();r["verified"]=false;
+            pendingProject=desired;clearObserved();installState="unknown";r["accepted"]=QVariant();r["verified"]=false;
             r["error"]="project-submit-outcome-unknown";
         }else{installState="rejected";r["accepted"]=false;r["verified"]=false;}
         r["outcome"]=installState;
