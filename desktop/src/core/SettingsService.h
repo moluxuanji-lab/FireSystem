@@ -4,6 +4,7 @@
 #include "I18nCatalog.h"
 #include "OfflineFileManager.h"
 #include "PreferencesManager.h"
+#include "VirtualWorkbench.h"
 #include "TemplateReviewManager.h"
 
 #include <QJsonObject>
@@ -28,6 +29,8 @@ class SettingsService : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantMap virtualBench READ virtualBench NOTIFY virtualBenchChanged)
+    Q_PROPERTY(int draftEpoch READ draftEpoch NOTIFY offlineProjectChanged)
     Q_PROPERTY(QVariantMap activeOfflineProject READ activeOfflineProject NOTIFY offlineProjectChanged)
     Q_PROPERTY(QObject *i18n READ i18n CONSTANT)
     Q_PROPERTY(QVariantList navigationPages READ navigationPages CONSTANT)
@@ -122,6 +125,11 @@ public:
     QString issuedRecoveryError() const { return m_issuedRecoveryError; }
     QString lastError() const { return m_lastError; }
 
+    QVariantMap virtualBench() const {return unlocked()?m_virtualBench.snapshot():QVariantMap{};}
+    Q_INVOKABLE QVariantMap virtualAction(const QString &op,const QVariantMap &args);
+    int draftEpoch() const {return m_draftEpoch;}
+    Q_INVOKABLE void keepUiDraft(const QString &page,int epoch,const QVariantMap &fields);
+    Q_INVOKABLE QVariantMap uiDraft(const QString &page) const;
     QVariantMap activeOfflineProject() const;
     Q_INVOKABLE QVariantMap activateOfflineProject(const QVariantMap &project);
     Q_INVOKABLE QVariantMap importOfflineProject(const QUrl &url);
@@ -187,6 +195,7 @@ public:
 
 signals:
     void stateChanged();
+    void virtualBenchChanged();
     void offlineProjectChanged();
     void toastRequested(const QString &message, const QString &kind);
 
@@ -211,7 +220,9 @@ private:
     PreferencesManager m_prefs;
     TemplateReviewManager m_templates;
 
+    VirtualWorkbench m_virtualBench;
     QJsonObject m_activeProject;
+    int m_draftEpoch=0; QVariantMap m_uiDrafts;
     QString m_currentPage;
     QString m_theme = QStringLiteral("system");
     QString m_accountSearchQuery;

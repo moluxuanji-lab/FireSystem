@@ -13,6 +13,17 @@ WorkbenchPage {
     readonly property var i18n: service ? service.i18n : null
     property string messageKey: ""
     property bool bad: false
+    property int owningEpoch: -1
+    readonly property var controls: [projectId,projectName,mode,ip,mask,gateway,canRate,allowIds,baud,bits,parity,stops]
+    function raw(){return controls.map(c=>c.currentIndex!==undefined?c.currentIndex:c.text)}
+    function restoreDraft(){
+        if(!service)return
+        fill(service.activeOfflineProject);owningEpoch=service.draftEpoch
+        const x=service.uiDraft("project").values
+        if(!x||x.length!==controls.length)return
+        for(let i=0;i<x.length;i++){const c=controls[i];if(c.currentIndex!==undefined)c.currentIndex=x[i];else c.text=x[i]}
+    }
+    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("project",owningEpoch,{values:raw()})
     function t(k) { return i18n ? i18n.t(k, i18n.revision) : k }
     function setMessage(ok, key) { bad = !ok; messageKey = key }
     function fill(p) {
@@ -49,15 +60,16 @@ WorkbenchPage {
         if (!p) { setMessage(false,"CAN 参数或允许 ID 无效"); return false }
         const r=service.activateOfflineProject(p)
         setMessage(r.ok,r.ok ? "已应用到本地模拟工程" : r.error)
+        if(r.ok)owningEpoch=service.draftEpoch
         return r.ok
     }
     function readFile(url) {
         const r=service.importOfflineProject(url)
         setMessage(r.ok, r.ok ? "已载入离线工程" : r.error)
-        if (r.ok) fill(service.activeOfflineProject)
+        if (r.ok){fill(service.activeOfflineProject);owningEpoch=service.draftEpoch}
         return r.ok
     }
-    Component.onCompleted: if (service) fill(service.activeOfflineProject)
+    Component.onCompleted: restoreDraft()
     FileDialog { id: openDialog; fileMode: FileDialog.OpenFile; nameFilters: ["JSON (*.json)"]; onAccepted: page.readFile(selectedFile) }
     FileDialog {
         id: saveDialog; fileMode: FileDialog.SaveFile; defaultSuffix:"json"; nameFilters:["JSON (*.json)"]
@@ -71,7 +83,7 @@ WorkbenchPage {
     PageHeader { service:page.service; parentLabel:page.t("工程配置");parentPage:"engineering";pageTitle:page.t("参数配置") }
     SectionCard {
         Layout.fillWidth:true; title:page.t("离线工程"); glyph:"folder"
-        Text { Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.t("仅编辑本地工程。离开本页前请应用或另存；不会更改网络或设备。") }
+        Text { Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.t("仅编辑本地工程。切页保留本次草稿；应用后才会更新工程，另存可保留到下次使用。") }
         GridLayout {
             Layout.fillWidth:true;columns:2
             Text { text:page.t("工程标识");color:WorkbenchStyle.ink }
@@ -88,7 +100,7 @@ WorkbenchPage {
                     if(catalog.currentIndex<0)return
                     const loaded=page.service.readSimulationTemplate(templates.entries[catalog.currentIndex].id)
                     if(!loaded.ok){page.setMessage(false,loaded.error);return}
-                    const a=page.service.activateOfflineProject(loaded.project);if(a.ok)page.fill(loaded.project)
+                    const a=page.service.activateOfflineProject(loaded.project);if(a.ok){page.fill(loaded.project);page.owningEpoch=page.service.draftEpoch}
                     page.setMessage(a.ok,a.ok?"已应用到本地模拟工程":a.error)
                 }
             }

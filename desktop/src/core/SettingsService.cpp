@@ -247,6 +247,21 @@ QString allowedLocalPath(const QUrl &url)
 }
 }
 
+QVariantMap SettingsService::virtualAction(const QString &op,const QVariantMap &args)
+{
+    if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    const auto r=m_virtualBench.perform(op,args,QJsonObject::fromVariantMap(activeOfflineProject()));emit virtualBenchChanged();return r;
+}
+void SettingsService::keepUiDraft(const QString &page,int epoch,const QVariantMap &fields)
+{
+    if(!unlocked()||epoch!=m_draftEpoch||(page!="project"&&page!="graph"))return;
+    if(QJsonDocument(QJsonObject::fromVariantMap(fields)).toJson(QJsonDocument::Compact).size()>kMaxJsonImportBytes)return;
+    m_uiDrafts[page]=fields;
+}
+QVariantMap SettingsService::uiDraft(const QString &page) const
+{
+    return unlocked()?m_uiDrafts.value(page).toMap():QVariantMap{};
+}
 QVariantMap SettingsService::activeOfflineProject() const
 {
     if (!unlocked()) return {};
@@ -259,7 +274,7 @@ QVariantMap SettingsService::activateOfflineProject(const QVariantMap &project)
     const auto data = QJsonObject::fromVariantMap(project);
     const auto reason = OfflineProject::error(data);
     if (!reason.isEmpty()) return {{"ok", false}, {"error", reason}};
-    m_activeProject = data;
+    ++m_draftEpoch;m_uiDrafts.clear();m_activeProject = data;
     emit offlineProjectChanged();
     return {{"ok", true}};
 }
@@ -397,7 +412,8 @@ void SettingsService::navigateTo(const QString &page)
 
 void SettingsService::refreshAccessAndClearTransients()
 {
-    m_activeProject = {};
+    m_virtualBench.close();emit virtualBenchChanged();
+    ++m_draftEpoch;m_uiDrafts.clear();m_activeProject = {};
     emit offlineProjectChanged();
     m_pendingSettings.reset();
     m_accountSearchQuery.clear();

@@ -55,7 +55,7 @@ Rectangle {
                 text: button.text
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                Layout.maximumWidth: button.outlined ? 180 : Number.POSITIVE_INFINITY
+                Layout.maximumWidth: button.outlined ? (bar.width<760 ? 108:180) : Number.POSITIVE_INFINITY
                 font.pixelSize: 13
                 color: button.avatar ? WorkbenchStyle.accent : WorkbenchStyle.ink
             }
@@ -96,8 +96,8 @@ Rectangle {
         Item { visible: bar.narrow; Layout.fillWidth: true }
         HeaderButton {
             visible: bar.service && bar.service.unlocked
-            glyph: "folder"; showLabel: bar.width > 900; outlined: true
-            text: bar.service && bar.service.activeOfflineProject.name ? bar.service.activeOfflineProject.name : bar.t("环线基准项目")
+            objectName:"headerActiveProject"; glyph: "folder"; showLabel: true; outlined: true
+            text: bar.t("模拟") + " · " + (bar.service && bar.service.activeOfflineProject.name ? bar.service.activeOfflineProject.name : "—")
             onClicked: bar.navigate("projects")
         }
         HeaderButton { glyph: "review"; showLabel: bar.width > 900; text: bar.t("评审记录"); onClicked: review.open() }

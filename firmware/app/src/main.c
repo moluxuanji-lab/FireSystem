@@ -2,20 +2,20 @@
  * virtual board. No physical GPIO, bus, persistent device writes or flashing. */
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
-#include "image.h"
+#include "link.h"
 
-static fsd_device controller;
+static fsc_station controller;
 #if defined(CONFIG_BOARD_NATIVE_SIM)
 #include "sim_endpoint.h"
 extern int fs_sim_read(char *line, unsigned capacity);
 extern void fs_sim_write(const char *line);
 extern void fs_sim_exit(int code);
-static char frame[FSP_IMAGE_LIMIT*2+32];
+static char frame[FSC_LIMIT*2+48];
 #endif
 
 int main(void)
 {
-    fsd_init(&controller);
+    fsc_init(&controller);
 #if defined(CONFIG_BOARD_NATIVE_SIM)
     fs_sim_write("READY FSSIM/1 backend=zephyr-native-sim physical=0 uid=unavailable");
     for (;;) {

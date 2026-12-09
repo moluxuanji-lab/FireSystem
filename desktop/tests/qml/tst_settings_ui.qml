@@ -285,7 +285,7 @@ TestCase {
         verify(monitor && monitor.visible)
         mouseClick(monitor)
         tryCompare(svc, "currentPage", "monitor")
-        compare(loader.item.objectName, "placeholderPage")
+        compare(loader.item.objectName, "virtualWorkbenchPage")
         verify(monitor.selected)
         mouseClick(settings)
         tryCompare(svc, "currentPage", "settings")
@@ -408,6 +408,31 @@ TestCase {
         tryCompare(svc, "templateReviewStatus", "已复核")
         tryCompare(reviewBtn, "disabled", true)
     }
+    function test_isolated_maintenance_tools_and_receipts(){
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc})
+        activateLicenseViaUi(win);const loader=findChild(win.contentItem,"pageLoader")
+        function button(name){const b=findChild(loader.item,name);verify(b!==null,name);verify(!b.disabled,name);b.clicked()}
+        svc.navigateTo("monitor");button("benchConnect");verify(svc.virtualBench.connected)
+        // Load a catalog-created project rather than assuming a user has authored one already.
+        svc.navigateTo("config");findChild(loader.item,"applyTemplate").clicked()
+        svc.navigateTo("monitor");button("benchInstall");verify(!!svc.virtualBench.targetProject);button("benchStatus");verify(svc.virtualBench.status.rows.length>0)
+        svc.navigateTo("upgrade");button("benchProgram");const hash=svc.virtualBench.firmwareSha256;compare(hash.length,64)
+        findChild(loader.item,"benchOutcome").currentIndex=2;button("benchProgram");verify(loader.item.rejected);compare(svc.virtualBench.firmwareSha256,hash)
+        svc.navigateTo("protocol");findChild(loader.item,"benchOutcome").currentIndex=0
+        button("benchCan");verify(!loader.item.rejected);button("benchSerial")
+        svc.navigateTo("terminal");findChild(loader.item,"benchTerminalLine").text="id";button("benchTerminalSend");verify(loader.item.latest.indexOf("uid=unavailable")>=0)
+        findChild(loader.item,"benchTerminalLine").text="unrecognized";button("benchTerminalSend");verify(loader.item.rejected)
+        button("benchConnect");verify(!svc.virtualBench.connected)
+    }
+    function test_retains_draft_and_invalidates_replay() {
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc})
+        activateLicenseViaUi(win);const loader=findChild(win.contentItem,"pageLoader")
+        svc.navigateTo("config");findChild(loader.item,"applyTemplate").clicked();const original=svc.activeOfflineProject.name
+        findChild(loader.item,"offlineProjectName").text="跨页未应用的名称"
+        svc.navigateTo("graph-designer");const p=loader.item;findChild(p,"graphReplay").clicked();verify(p.result!==null)
+        findChild(p,"graphAppend").clicked();verify(p.result===null);verify(p.notice.indexOf("重新回放")>=0)
+        svc.navigateTo("config");compare(findChild(loader.item,"offlineProjectName").text,"跨页未应用的名称");compare(svc.activeOfflineProject.name,original)
+    }
     function test_build_two_graphs_from_empty_controls() {
         const svc=SettingsTestFactory.createService()
         const win=createTemporaryObject(mainComp,root,{service:svc});verify(win!==null)
@@ -442,11 +467,6 @@ TestCase {
                 }
             }
             verify(p.applyGraph(),p.notice)
-            const evidence=SettingsTestFactory.evidenceDir()
-            if(evidence){
-                win.width=1280;win.height=780;waitForRendering(win.contentItem)
-                const shot=grabImage(win.contentItem);shot.save(evidence+"/"+template.id+"-1280x780.png")
-            }
             compare(svc.activeOfflineProject.workflow.nodes.length,g.nodes.length)
             compare(svc.activeOfflineProject.workflow.actions.length,g.actions.length)
             // Edit project identity, networking and serial settings using actual form controls.
@@ -466,6 +486,16 @@ TestCase {
             const archive=SettingsTestFactory.readJsonFile(file)
             // QtQuickTest recursively compares maps independent of JSON property order.
             compare(archive,expected,template.id+" differs from GUI-built profile")
+            const evidence=SettingsTestFactory.evidenceDir()
+            if(evidence){
+                verify(svc.exportOfflineProject("file://"+evidence+"/"+template.id+".json",form.readForm()).ok)
+                svc.navigateTo("graph-designer");const graphPage=loader.item;graphPage.select("nodes",Math.min(2,g.nodes.length-1))
+                for(const dim of [[1280,780,"light"],[720,500,"dark"]]){
+                    svc.setTheme(dim[2]);win.width=dim[0];win.height=dim[1];waitForRendering(win.contentItem);wait(60)
+                    grabImage(win.contentItem).save(evidence+"/"+template.id+"-"+dim[0]+"x"+dim[1]+".png")
+                }
+                svc.setTheme("light");win.width=1120;win.height=740
+            }
         }
         const reopened=SettingsTestFactory.createService(), win2=createTemporaryObject(mainComp,root,{service:reopened});activateLicenseViaUi(win2)
         const loader2=findChild(win2.contentItem,"pageLoader")

@@ -13,6 +13,8 @@ WorkbenchPage {
     // Snapshots belong to the page, never to the controller or the session.
     property var records: []
     property string origin: ""
+    property int omitted: 0
+    property bool partial: false
     property bool loaded: false
     property string errorKey: ""
     property int errorRow: 0
@@ -36,6 +38,7 @@ WorkbenchPage {
         if (!result.ok) return // keep the last successfully loaded snapshot
         pageNumber = 0
         severity.currentIndex = 0
+        partial=!!result.partial;omitted=result.omittedRecords||0
         records = result.records
         origin = result.origin
         loaded = true
@@ -82,7 +85,7 @@ WorkbenchPage {
             Layout.fillWidth: true
             color: WorkbenchStyle.danger
             wrapMode: Text.Wrap
-            text: page.t(page.errorKey) + (page.errorRow > 0 ? " · #" + page.errorRow : "")
+            text: page.t(page.errorKey) + (page.errorRow > 0 ? " · #" + page.errorRow : "") + (page.loaded?" · "+page.t("仍显示上次成功载入的记录")+"："+page.origin:"")
             textFormat: Text.PlainText
         }
     }
@@ -92,7 +95,7 @@ WorkbenchPage {
         Text {
             visible: page.loaded
             Layout.fillWidth: true
-            text: page.origin
+            text: page.origin+(page.partial?" · "+page.t("失败的部分轨迹"):"")+(page.omitted?" · "+page.t("未显示记录数")+" "+page.omitted:"")
             textFormat: Text.PlainText
             wrapMode: Text.WrapAnywhere
             color: WorkbenchStyle.muted

@@ -10,7 +10,12 @@ WorkbenchPage {
     objectName: "graphDesignerPage"
     property var service
     property var graph: blank()
+    property int owningEpoch:-1
+    property var undoDraft:null
     property var frames: []
+    function staleResult(){if(result){result=null;invalid=false;notice=t("输入已修改，请重新回放")}}
+    onFramesChanged:staleResult()
+    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("graph",owningEpoch,{graph:graph,frames:frames,endMs:until.value})
     property var result: null
     property int selected: -1
     property string notice: ""
@@ -20,6 +25,25 @@ WorkbenchPage {
     readonly property var choices: ({ inputs:["analog","digital"], outputs:["pulse-limit"],flags:["false","true"],
         nodes:["ge","eq","valid","flag","output","outputAge","and","or","not","held"], actions:["alarm","log","pulse","stop","set","clear"]})
     function t(k) { return service ? service.i18n.t(k,service.i18n.revision) : k }
+    function canonical(v) {
+        if(Array.isArray(v))return v.map(canonical)
+        if(v!==null && typeof v==="object"){let x={};for(const k of Object.keys(v).sort())x[k]=canonical(v[k]);return x}
+        return v
+    }
+    readonly property var activeWorkflow:service ? service.activeOfflineProject.workflow : null
+    readonly property bool graphDirty:!activeWorkflow || JSON.stringify(canonical(graph))!==JSON.stringify(canonical(activeWorkflow))
+    readonly property var captions:({ge:"大于或等于",eq:"等于",valid:"有效输入",flag:"标志状态",output:"输出状态",outputAge:"输出已持续",and:"并且",or:"或者",not:"取反",held:"连续成立",alarm:"报警",log:"自定义日志",pulse:"限时输出",stop:"收回输出",set:"设置标志",clear:"清除标志"})
+    function formula(n){
+        if(!n)return ""
+        const op=n.op
+        if(op==="and"||op==="or")return n.a+(op==="and"?" 且 ":" 或 ")+n.b
+        if(op==="ge"||op==="eq")return n.input+(op==="ge"?" ≥ ":" = ")+n.value
+        if(op==="held"||op==="outputAge")return (n.a||n.ref)+" 持续 "+n.ms+" ms"
+        if(op==="valid")return n.input+" 有效"
+        if(op==="not")return "非 "+n.a
+        if(op==="flag"||op==="output")return captions[op]+"："+n.ref
+        return n.when+" → "+(captions[op]||op)+"："+(n.code||n.output||n.flag||"")+(n.ms!==undefined?" ("+n.ms+" ms)":"")
+    }
     function blank() {return {format:"firesystem.scan-graph",version:1,scanMs:100,inputs:[],outputs:[],flags:[],nodes:[],actions:[]} }
     function copy(o) { return JSON.parse(JSON.stringify(o)) }
     function options(g) {return (graph[g] || []).map(x=>x.id)}
@@ -90,9 +114,9 @@ WorkbenchPage {
         if(!r.ok){invalid=true;notice=t("流程图无效")+" · "+(r.location || r.error);return false}
         const p=copy(service.activeOfflineProject);p.workflow=copy(graph)
         const a=service.activateOfflineProject(p)
-        invalid=!a.ok;notice=a.ok?t("已应用到离线工程"):a.error;return a.ok
+        if(a.ok)owningEpoch=service.draftEpoch;invalid=!a.ok;notice=a.ok?t("已应用到离线工程"):a.error;return a.ok
     }
-    function clearGraph() {graph=blank();frames=[];result=null;selected=-1;notice="";invalid=false}
+    function clearGraph() {undoDraft={graph:copy(graph),frames:copy(frames)};graph=blank();frames=[];result=null;selected=-1;notice="";invalid=false}
     function replay() {
         result=service.simulateGraph(graph,frames,until.value)
         invalid=!result.ok;notice=result.ok?t("离线回放完成"):(result.error+" · "+(result.location||""))
@@ -101,12 +125,16 @@ WorkbenchPage {
         const w=service ? service.activeOfflineProject.workflow : null
         if(w && w.format==="firesystem.scan-graph")graph=copy(w)
         else graph=blank()
+        owningEpoch=service?service.draftEpoch:-1
+        const draft=service?service.uiDraft("graph"):({})
+        if(draft.graph){graph=copy(draft.graph);frames=copy(draft.frames);until.value=draft.endMs}
         scan.value=graph.scanMs
     }
     Component.onCompleted: restore()
     PageHeader {service:page.service;parentLabel:page.t("工程配置");parentPage:"engineering";pageTitle:page.t("可编程流程图")}
     SectionCard {
         Layout.fillWidth:true;title:page.t("项目流程");glyph:"flow"
+        Text {Layout.fillWidth:true;color:WorkbenchStyle.ink;wrapMode:Text.Wrap;text:page.t("当前工程")+"："+(page.service?page.service.activeOfflineProject.name:"—")+"  ·  "+(page.graphDirty?page.t("图为未应用草稿"):page.t("图已应用到当前工程"))}
         Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:page.t("先映射输入输出，再连接条件和动作。此工作台不连接物理设备。")}
         RowLayout {
             Layout.fillWidth:true
@@ -115,6 +143,7 @@ WorkbenchPage {
                 onValueModified:{let n=page.copy(page.graph);n.scanMs=value;page.graph=n;page.result=null}}
             Item {Layout.fillWidth:true}
             WorkbenchButton {text:page.t("清空草图");objectName:"graphBlank";onClicked:{page.clearGraph();scan.value=100}}
+            WorkbenchButton {text:page.t("撤销清空");visible:!!page.undoDraft;onClicked:{page.graph=page.undoDraft.graph;page.frames=page.undoDraft.frames;scan.value=page.graph.scanMs;page.undoDraft=null}}
             WorkbenchButton {text:page.t("应用到离线工程");objectName:"graphApply";primary:true;onClicked:page.applyGraph()}
         }
         Text {Layout.fillWidth:true;text:page.notice;visible:text!=="";wrapMode:Text.Wrap;color:page.invalid?WorkbenchStyle.danger:WorkbenchStyle.ink}
@@ -122,6 +151,9 @@ WorkbenchPage {
     SectionCard {
         Layout.fillWidth:true;title:page.t("图形连接");glyph:"flow"
         Text {visible:!diagram.items.length;color:WorkbenchStyle.muted;text:page.t("添加条件节点和动作后，这里显示它们的连线。")}
+        Text {Layout.fillWidth:true;color:WorkbenchStyle.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText
+            text:diagram.selectedIndex<0?page.t("选择节点，仅显示它的直接连线。Tab 选择，左右键切换。"):
+                diagram.items[diagram.selectedIndex].id+"  ·  "+page.formula(diagram.items[diagram.selectedIndex])}
         Flickable {
             id:diagram; objectName:"graphCanvas"; Layout.fillWidth:true;Layout.preferredHeight:Math.min(290,Math.max(64,contentHeight))
             clip:true;boundsBehavior:Flickable.StopAtBounds
@@ -130,28 +162,43 @@ WorkbenchPage {
             contentWidth:width;contentHeight:Math.ceil(items.length/columns)*70
             function xpos(i){return 8+(i%columns)*164}
             function ypos(i){return 6+Math.floor(i/columns)*70}
+            readonly property int selectedIndex:page.selected<0?-1:page.group==="nodes"?page.selected:page.group==="actions"?page.graph.nodes.length+page.selected:-1
+            function refs(i){if(i<0||i>=items.length)return [];const n=items[i];return n.group==="actions"?[n.when]:[n.a,n.b].filter(x=>!!x)}
+            function related(i){if(selectedIndex<0||selectedIndex>=items.length||i===selectedIndex)return true;return refs(i).includes(items[selectedIndex].id)||refs(selectedIndex).includes(items[i].id)}
+            function choose(i){if(i<0||i>=items.length)return;const row=items[i];page.select(row.group,row.group==="nodes"?i:i-page.graph.nodes.length)
+                const target=cards.itemAt(i);if(target)target.forceActiveFocus()
+                if(ypos(i)<contentY)contentY=ypos(i);if(ypos(i)+44>contentY+height)contentY=Math.min(contentHeight-height,ypos(i)+44-height)}
             function origin(ref){return page.graph.nodes.findIndex(n=>n.id===ref)}
             ScrollBar.vertical: ScrollBar {}
             Canvas {
                 id:edges;width:diagram.contentWidth;height:diagram.contentHeight
-                Connections {target:diagram;function onItemsChanged(){edges.requestPaint()} function onColumnsChanged(){edges.requestPaint()}}
-                onPaint:{const c=getContext("2d");c.clearRect(0,0,width,height);c.strokeStyle=WorkbenchStyle.accent;c.lineWidth=1.5
-                    for(let i=0;i<diagram.items.length;i++){const n=diagram.items[i];const refs=n.group==="actions"?[n.when]:[n.a,n.b];
-                        for(let ref of refs){const j=diagram.origin(ref);if(j<0)continue
-                            const x1=diagram.xpos(j)+72,y1=diagram.ypos(j)+43,x2=diagram.xpos(i)+72,y2=diagram.ypos(i)
-                            c.beginPath();c.moveTo(x1,y1);c.lineTo(x1,y1+8);c.lineTo(x2,y1+8);c.lineTo(x2,y2);c.stroke()}}}
+                Connections {target:diagram;function onItemsChanged(){edges.requestPaint()} function onColumnsChanged(){edges.requestPaint()} function onSelectedIndexChanged(){edges.requestPaint()}}
+                onPaint:{const c=getContext("2d");c.clearRect(0,0,width,height);const focus=diagram.selectedIndex
+                    if(focus<0||focus>=diagram.items.length)return
+                    for(let i=0;i<diagram.items.length;i++)for(const ref of diagram.refs(i)){
+                        const j=diagram.origin(ref);if(j<0||(i!==focus&&j!==focus))continue
+                        const x1=diagram.xpos(j)+72,y1=diagram.ypos(j)+43,x2=diagram.xpos(i)+72,y2=diagram.ypos(i)
+                        c.strokeStyle=i===focus?WorkbenchStyle.accent:WorkbenchStyle.muted;c.fillStyle=c.strokeStyle;c.lineWidth=2
+                        c.beginPath();c.moveTo(x1,y1);c.bezierCurveTo(x1,y1+25,x2,y2-24,x2,y2-4);c.stroke()
+                        c.beginPath();c.moveTo(x2,y2);c.lineTo(x2-4,y2-7);c.lineTo(x2+4,y2-7);c.closePath();c.fill()
+                    }}
             }
             Repeater {
-                model:diagram.items
+                id:cards; model:diagram.items
                 Rectangle {
                     id:graphCard;required property int index;required property var modelData
                     x:diagram.xpos(index);y:diagram.ypos(index);width:144;height:43;radius:5
-                    border.color:modelData.group===page.group && (modelData.group==="nodes"?index:index-page.graph.nodes.length)===page.selected?WorkbenchStyle.accent:WorkbenchStyle.line
+                    activeFocusOnTab:true
+                    Keys.onPressed:e=>{if(e.key===Qt.Key_Left||e.key===Qt.Key_Right){diagram.choose(Math.max(0,Math.min(index+(e.key===Qt.Key_Right?1:-1),diagram.items.length-1)));e.accepted=true}
+                        else if(e.key===Qt.Key_Space||e.key===Qt.Key_Return){diagram.choose(index);e.accepted=true}}
+                    onActiveFocusChanged:if(activeFocus && diagram.selectedIndex!==index)diagram.choose(index)
+                    border.width:diagram.selectedIndex===index?2:1
+                    border.color:diagram.selectedIndex===index?WorkbenchStyle.accent:WorkbenchStyle.line
                     color:modelData.group==="actions"?WorkbenchStyle.tint:WorkbenchStyle.panel
                     Column {anchors.left:parent.left;anchors.leftMargin:8;anchors.verticalCenter:parent.verticalCenter;width:parent.width-16
                         Text {width:parent.width;text:graphCard.modelData.id;elide:Text.ElideRight;color:WorkbenchStyle.ink;font.bold:true}
-                        Text {width:parent.width;text:graphCard.modelData.op+"  "+(graphCard.modelData.when||graphCard.modelData.input||graphCard.modelData.a||graphCard.modelData.ref||"");elide:Text.ElideRight;color:WorkbenchStyle.muted}}
-                    MouseArea {anchors.fill:parent;onClicked:page.select(graphCard.modelData.group,graphCard.modelData.group==="nodes"?graphCard.index:graphCard.index-page.graph.nodes.length)}
+                        Text {width:parent.width;text:page.formula(graphCard.modelData);elide:Text.ElideRight;color:WorkbenchStyle.muted}}
+                    MouseArea {anchors.fill:parent;onClicked:diagram.choose(graphCard.index)}
                 }
             }
         }
@@ -167,14 +214,14 @@ WorkbenchPage {
             Text {color:WorkbenchStyle.ink;text:page.t("标识")}
             FluTextBox {id:rowId;objectName:"graphId";maximumLength:40;Layout.fillWidth:true;placeholderText:"id"}
             Text {color:WorkbenchStyle.ink;text:page.t("类型")}
-            WorkbenchComboBox {id:opBox;objectName:"graphOperation";Layout.fillWidth:true;model:page.choices[page.group]||[]}
+            WorkbenchComboBox {id:opBox;objectName:"graphOperation";displayText:page.captions[currentText]||currentText;Layout.fillWidth:true;model:page.choices[page.group]||[]}
             Text {visible:physical.visible;color:WorkbenchStyle.ink;text:page.t("物理通道")}
             FluTextBox {id:physical;objectName:"graphPhysical";visible:page.group==="inputs"||page.group==="outputs";Layout.fillWidth:true;maximumLength:40;placeholderText:"AI3 / DI2 / DO7"}
             Text {visible:arg1.visible;color:WorkbenchStyle.ink;text:page.group==="actions"?page.t("触发条件"):page.t("输入或依赖")}
             WorkbenchComboBox {id:arg1;objectName:"graphArg1";visible:["nodes","actions"].indexOf(page.group)>=0;Layout.fillWidth:true;model:page.refsOne(page.group,opBox.currentText)}
             Text {visible:arg2.visible;color:WorkbenchStyle.ink;text:page.t("目标或第二依赖")}
             WorkbenchComboBox {id:arg2;objectName:"graphArg2";visible:model.length>0 || ["and","or","set","clear","pulse","stop"].indexOf(opBox.currentText)>=0;Layout.fillWidth:true;model:page.refsTwo(page.group,opBox.currentText)}
-            Text {visible:argNumber.visible;color:WorkbenchStyle.ink;text:page.group==="inputs"?page.t("样本有效期（ms）"):page.group==="outputs"?page.t("输出限时（ms）"):page.t("阈值或时长（ms）")}
+            Text {visible:argNumber.visible;color:WorkbenchStyle.ink;text:page.group==="inputs"?page.t("样本有效期（ms）"):page.group==="outputs"?page.t("输出限时（ms）"):(["ge","eq"].indexOf(opBox.currentText)>=0?page.t("比较值（输入单位）"):page.t("时长（ms）"))}
             FluSpinBox {id:argNumber;objectName:"graphNumber";visible:["inputs","outputs"].indexOf(page.group)>=0||["ge","eq","held","pulse","outputAge"].indexOf(opBox.currentText)>=0
                 Layout.fillWidth:true;from:-1000000;to:86400000;value:1000;editable:true}
             Text {visible:annotation.visible;color:WorkbenchStyle.ink;text:page.t("事件代码")}
@@ -198,7 +245,7 @@ WorkbenchPage {
             Text {color:WorkbenchStyle.ink;text:page.t("样本值")}
             RowLayout {FluSpinBox {id:sample;objectName:"graphTraceValue";editable:true;from:-1000000;to:1000000} CheckBox {id:unknown;text:page.t("无效")}}
             Text {color:WorkbenchStyle.ink;text:page.t("结束时刻（ms）")}
-            FluSpinBox {id:until;objectName:"graphEnd";editable:true;from:0;to:10000000;value:1000;stepSize:scan.value}
+            FluSpinBox {id:until;objectName:"graphEnd";onValueChanged:page.staleResult();editable:true;from:0;to:10000000;value:1000;stepSize:scan.value}
         }
         RowLayout {
             WorkbenchButton {text:page.t("加入样本");objectName:"graphAppend";onClicked:page.frames=page.frames.concat([{timeMs:at.value,physical:channel.currentText,value:unknown.checked?null:sample.value}])}
@@ -206,7 +253,7 @@ WorkbenchPage {
             WorkbenchButton {text:page.t("回放");objectName:"graphReplay";primary:true;onClicked:page.replay()}
         }
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;text:page.t("样本数")+" · "+page.frames.length}
-        Text {Layout.fillWidth:true;visible:!!page.result;text:page.result?(page.result.ok?page.t("仿真通过"):page.t("仿真失败（部分记录）")):"";color:page.result&&page.result.ok?WorkbenchStyle.ink:WorkbenchStyle.danger}
+        Text {Layout.fillWidth:true;visible:!!page.result;text:page.result?(page.result.ok?page.t("回放已执行，不等同验收通过"):page.t("仿真失败（部分记录）")):"";color:page.result&&page.result.ok?WorkbenchStyle.ink:WorkbenchStyle.danger}
         Text {Layout.fillWidth:true;visible:page.result&&page.result.journal&&page.result.journal.omittedRecords>0
             text:visible?page.t("显示记录已达上限，未显示")+" · "+page.result.journal.omittedRecords:"";color:WorkbenchStyle.muted}
         Repeater {model:page.result && page.result.journal?page.result.journal.records.slice(-32):[]

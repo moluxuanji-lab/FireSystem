@@ -7,7 +7,7 @@ project(firesystem_app)
 
 set(FSP_COMMON "${CMAKE_CURRENT_SOURCE_DIR}/../../common/preview")
 target_include_directories(app PRIVATE "${FSP_COMMON}")
-target_sources(app PRIVATE src/main.c "${FSP_COMMON}/scan.c" "${FSP_COMMON}/image.c")
+target_sources(app PRIVATE src/main.c "${FSP_COMMON}/scan.c" "${FSP_COMMON}/image.c" "${FSP_COMMON}/link.c")
 if(CONFIG_BOARD_NATIVE_SIM)
   target_sources(app PRIVATE src/sim_endpoint.c)
   target_sources(native_simulator INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/sim_host_bottom.c")

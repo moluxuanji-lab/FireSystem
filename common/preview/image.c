@@ -2,7 +2,7 @@
 #include <string.h>
 #include <limits.h>
 
-static uint32_t crc32(const uint8_t *p,size_t n){
+uint32_t fsp_crc32(const uint8_t *p,size_t n){
     uint32_t v=UINT32_MAX;
     for(size_t i=0;i<n;++i){v^=p[i];for(unsigned j=0;j<8;++j)v=(v>>1)^((v&1U)?0xedb88320U:0);}
     return ~v;
@@ -71,11 +71,11 @@ size_t fsp_encode(const fsp_profile *g,uint8_t *b,size_t cap) {
     for(unsigned i=0;i<p->inputs;++i)add_sym(b,&off,g->input_pin[i]);
     for(unsigned i=0;i<p->outputs;++i)add_sym(b,&off,g->output_pin[i]);
     for(unsigned i=0;i<p->actions;++i)add_sym(b,&off,g->annotation[i]);
-    put32(b+off,crc32(b,off));return n;
+    put32(b+off,fsp_crc32(b,off));return n;
 }
 bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
     if(!g||!b||size<16||size>FSP_IMAGE_LIMIT||memcmp(b,"FSG1",4)||b[4]!=2||
-       crc32(b,size-4)!=read32(b+size-4))return false;
+       fsp_crc32(b,size-4)!=read32(b+size-4))return false;
     memset(g,0,sizeof *g);fsp_program *p=&g->p;
     g->scan_ms=(uint16_t)((uint16_t)b[5]|(uint16_t)b[6]<<8);
     p->inputs=b[7];p->outputs=b[8];p->flags=b[9];p->nodes=b[10];p->actions=b[11];

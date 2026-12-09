@@ -3,7 +3,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
-static uint8_t encoded[FSP_IMAGE_LIMIT]; /* single native_sim session */
+static uint8_t encoded[FSC_LIMIT]; /* single native_sim session */
 static int nibble(char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;if(c>='A'&&c<='F')return c-'A'+10;return -1;}
 static bool number(const char *s,uint32_t lim,uint32_t *n){
     if(!s||!*s)return false;
@@ -17,20 +17,53 @@ static bool value(const char *s,int32_t *out){
     *out=neg?-(int32_t)v:(int32_t)v;return true;
 }
 static void result(fsd_result r,fs_sim_emit emit){
-    static const char *const msg[]={"OK","ERR image","ERR no-profile","ERR input","ERR time","ERR duplicate","ERR active","ERR graph-conflict","ERR empty","ERR capability"};
+    static const char *const msg[]={"OK","ERR image","ERR no-profile","ERR input","ERR time","ERR duplicate","ERR active","ERR graph-conflict","ERR empty","ERR capability","ERR timeout","ERR interrupted"};
     emit((unsigned)r<sizeof msg/sizeof *msg?msg[r]:"ERR state");
 }
-bool fs_sim_dispatch(fsd_device *d,char *line,fs_sim_emit out){
-    char *w[3]={0};unsigned n=0;char *p=line;char buf[110];
-    while(*p){while(*p==' ')++p;if(!*p)break;if(n==3){out("ERR syntax");return true;}w[n++]=p;while(*p&&*p!=' ')++p;if(*p)*p++=0;}
+bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
+    fsd_device *d=&station->board;char *w[5]={0};unsigned n=0;char *p=line;char buf[110];
+    while(*p){while(*p==' ')++p;if(!*p)break;if(n==5){out("ERR syntax");return true;}w[n++]=p;while(*p&&*p!=' ')++p;if(*p)*p++=0;}
     if(!n){out("ERR syntax");return true;}
     if(!strcmp(w[0],"end")&&n==1){out("BYE");return false;}
     if(!strcmp(w[0],"id")&&n==1){out("ID FSSIM/1 chip=simulated uid=unavailable io=memory commands=install,sample,offline,tick,status");return true;}
     if(!strcmp(w[0],"caps")&&n==1){out("CAPS virtual-board/1 analog=AI1..32,CAN.A1..16 digital=DI1..32,CAN.D1..16 DO1..8=60000ms DO9..16=10000ms");out("OK");return true;}
-    if(!strcmp(w[0],"install")&&n==2){
+    if(!strcmp(w[0],"links")&&n==1){
+        if(!station->commissioned){out("ERR no-project");return true;}
+        const fsc_config *c=&station->links;snprintf(buf,sizeof buf,"LINK generation=%lu digest=%08lx mode=%s ip=%08lx mask=%08lx gateway=%08lx",
+            (unsigned long)d->generation,(unsigned long)station->digest,c->dhcp?"dhcp":"static",(unsigned long)c->ip,(unsigned long)c->mask,(unsigned long)c->gateway);out(buf);
+        snprintf(buf,sizeof buf,"CAN bitrate=%lu allow=%u",(unsigned long)c->can_rate,c->allowed);out(buf);
+        for(unsigned i=0;i<c->allowed;++i){snprintf(buf,sizeof buf,"FILTER %s id=%lu",c->allow[i]&0x80000000U?"ext":"std",(unsigned long)(c->allow[i]&0x7fffffffU));out(buf);}
+        snprintf(buf,sizeof buf,"RS485 baud=%lu bits=%u parity=%u stop=%u",(unsigned long)c->baud,c->bits,c->parity,c->stop);out(buf);out("OK");return true;
+    }
+    if(!strcmp(w[0],"restart-sim")&&n==1){
+        if(!station->commissioned){out("ERR no-project");return true;}
+        result(fsc_apply(station,station->saved,station->saved_len,FSC_APPLY),out);return true;
+    }
+    if(!strcmp(w[0],"can-rx")&&n==4){
+        uint32_t id,rate;const bool ext=!strcmp(w[1],"ext");
+        if(!station->commissioned){out("ERR no-project");return true;}
+        if((!ext&&strcmp(w[1],"std"))||!number(w[2],0x1fffffffU,&id)||!number(w[3],1000000,&rate)){out("ERR syntax");return true;}
+        out(fsc_can(&station->links,id,ext,rate)?"FRAME accepted":"FRAME filtered");out("OK");return true;
+    }
+    if(!strcmp(w[0],"serial-rx")&&n==5){
+        uint32_t rate,bits,parity,stop;
+        if(!station->commissioned){out("ERR no-project");return true;}
+        if(!number(w[1],1000000,&rate)||!number(w[2],9,&bits)||!number(w[3],2,&parity)||!number(w[4],2,&stop)){out("ERR syntax");return true;}
+        out(fsc_serial(&station->links,rate,bits,parity,stop)?"SERIAL accepted":"SERIAL framing-mismatch");out("OK");return true;
+    }
+    if(!strcmp(w[0],"peer")&&n==3){
+        uint32_t local,peer;if(!station->commissioned){out("ERR no-project");return true;}
+        if(!number(w[1],UINT32_MAX,&local)||!number(w[2],UINT32_MAX,&peer)){out("ERR syntax");return true;}
+        out(fsc_peer(&station->links,local,peer)?"PEER reachable":"PEER unreachable");out("OK");return true;
+    }
+    const bool project=!strcmp(w[0],"project");
+    if((!strcmp(w[0],"install")&&n==2)||(project&&(n==2||n==3))){
         size_t k=strlen(w[1]);if(!k||k%2||k/2>sizeof encoded){out("ERR image");return true;}
         for(size_t i=0;i<k/2;++i){int a=nibble(w[1][2*i]),b=nibble(w[1][2*i+1]);if(a<0||b<0){out("ERR image");return true;}encoded[i]=(uint8_t)(16*a+b);}
-        const fsd_result r=fsd_install(d,encoded,k/2);
+        fsc_effect why=FSC_APPLY;
+        if(n==3){if(!strcmp(w[2],"timeout"))why=FSC_TIMEOUT;else if(!strcmp(w[2],"interrupted"))why=FSC_INTERRUPTED;else{out("ERR syntax");return true;}}
+        const fsd_result r=project?fsc_apply(station,encoded,k/2,why):fsd_install(d,encoded,k/2);
+        if(!project&&r==FSD_OK){station->commissioned=false;station->saved_len=0;station->digest=0;}
         if(r==FSD_OK){snprintf(buf,sizeof buf,"AUDIT profile-loaded generation=%lu",(unsigned long)d->generation);out(buf);}result(r,out);return true;
     }
     if(!strcmp(w[0],"sample")||!strcmp(w[0],"offline")){

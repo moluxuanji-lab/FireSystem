@@ -85,10 +85,15 @@ ApplicationWindow {
             anchors.leftMargin: window.narrow ? 0 : sidebar.width
             sourceComponent: {
                 switch (window.currentPage) {
+                case "monitor":
+                case "overview":
+                case "upgrade":
+                case "protocol":
+                case "terminal": return virtualBenchPage
                 case "projects":
                 case "config": return projectProfile
                 case "graph-designer": return designer
-                case "workflow": return window.service.activeOfflineProject.workflow.format==="firesystem.scan-graph"?designer:workflow
+                case "workflow": return window.service.activeOfflineProject.workflow?.format==="firesystem.scan-graph"?designer:workflow
                 case "logs": return logs
                 case "login": return login
                 case "settings": return settings
@@ -141,6 +146,7 @@ ApplicationWindow {
         }
     }
 
+    Component { id: virtualBenchPage; VirtualWorkbenchPage {service:window.service; route:window.currentPage} }
     Component { id: projectProfile; ProjectProfilePage { service: window.service } }
     Component { id: designer; GraphDesignerPage { service:window.service } }
     Component { id: workflow; WorkflowPreviewPage { service: window.service } }

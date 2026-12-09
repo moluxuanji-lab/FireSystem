@@ -1,4 +1,6 @@
 #include "WorkflowPreview.h"
+#include "GraphPreview.h"
+#include "image.h"
 
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -40,6 +42,18 @@ bool validDraft(const QJsonObject &d)
         && (d["logEvent"].toString().isEmpty() || customCode.match(d["logEvent"].toString()).hasMatch());
 }
 
+QJsonObject asGraph(const QJsonObject &d)
+{
+    if(!validDraft(d))return {};
+    const auto input=d["logicalInput"].toString();
+    QJsonArray actions{QJsonObject{{"id","level1"},{"op","alarm"},{"when","atLeast"},{"code","ALARM_LEVEL1"}}};
+    if(!d["logEvent"].toString().isEmpty())actions.append(QJsonObject{{"id","extra"},{"op","log"},{"when","atLeast"},{"code",d["logEvent"]}});
+    return {{"format","firesystem.scan-graph"},{"version",1},{"scanMs",1},{"inputs",QJsonArray{QJsonObject{
+        {"id",input},{"physical",d["channel"].toString()=="T1"?"AI1":"AI2"},{"kind","analog"},{"ttlMs",FSP_MAX_DURATION_MS}}}},
+        {"outputs",QJsonArray{}},{"flags",QJsonArray{}},{"nodes",QJsonArray{QJsonObject{{"id","atLeast"},{"op","ge"},{"input",input},{"value",d["thresholdC"]}}}},
+        {"actions",actions}};
+}
+
 QJsonObject replay(const QJsonObject &draft, const QJsonArray &samples)
 {
     if (!validDraft(draft)) return {{"ok",false},{"error", QStringLiteral("流程草案无效")}};
@@ -47,11 +61,14 @@ QJsonObject replay(const QJsonObject &draft, const QJsonArray &samples)
     const auto logical = draft["logicalInput"].toString();
     const auto channel = draft["channel"].toString();
     const auto threshold = draft["thresholdC"].toInt();
-    const auto custom = draft["logEvent"].toString();
     QJsonArray rows;
     rows.append(record(0, "info", "workflow", "PREVIEW_STARTED",
                        {{"channel", channel}, {"logicalInput", logical}, {"thresholdC", threshold}}));
-    bool wasAbove = false;
+    // Older single-threshold drafts are only a UI projection of the shared
+    // graph. Existing journal labels and per-sample ordering are preserved.
+    const auto bytes=GraphPreview::compileImage(asGraph(draft));fsp_profile g{};fsp_state state{};
+    if(bytes.isEmpty()||!fsp_decode(&g,reinterpret_cast<const uint8_t *>(bytes.constData()),bytes.size())||fsp_reset(&g.p,&state)!=FSP_OK)
+        return {{"ok",false},{"error",QStringLiteral("流程草案无效")}};
     qint64 previous = 0;
     for (const auto &value : samples) {
         const auto s = value.toObject();
@@ -64,13 +81,11 @@ QJsonObject replay(const QJsonObject &draft, const QJsonArray &samples)
                                  {"valueC", s["valueC"]}, {"thresholdC", threshold}, {"mapped", mapped}};
         rows.append(record(time, "info", "simulation", "INPUT_SAMPLED", fields));
         if (!mapped) continue;
-        const bool above = s["valueC"].toInt() >= threshold;
-        if (above && !wasAbove) {
-            // The audit record is unconditional. An empty extra log code never silences the alarm.
-            rows.append(record(time, "warning", "workflow", "ALARM_LEVEL1", fields));
-            if (!custom.isEmpty()) rows.append(record(time, "info", "user-rule", custom, fields));
-        }
-        wasAbove = above;
+        const fsp_input in{true,s["valueC"].toInt()};fsp_events fired{};
+        if(fsp_scan(&g.p,&state,&in,uint32_t(time),&fired)!=FSP_OK)return {{"ok",false},{"error", QStringLiteral("模拟输入无效")}};
+        for(unsigned j=0;j<fired.count;++j){const auto k=fired.data[j].index;
+            const bool alarm=g.p.act[k].op==FSP_ALARM;rows.append(record(time,alarm?"warning":"info",alarm?"workflow":"user-rule",
+                QString::fromLatin1(g.annotation[k]),fields));}
     }
     const QJsonObject journal{{"format","firesystem.simulation-journal"},{"version",1},
                               {"simulated",true},{"records",rows}};

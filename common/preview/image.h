@@ -7,17 +7,18 @@ extern "C" {
 #endif
 /* FSG1 is a portable, little-endian virtual control image. CRC is a corruption
  * check only. It is not a real-device configuration or a deployment format. */
-enum { FSP_IMAGE_LIMIT=8192, FSP_SYMBOL_LEN=40 };
+enum { FSP_IMAGE_LIMIT=8192, FSP_SYMBOL_LEN=48 };
 typedef struct {fsp_program p;uint16_t scan_ms;uint32_t ttl[FSP_INPUTS];bool binary[FSP_INPUTS];
     char input_pin[FSP_INPUTS][FSP_SYMBOL_LEN+1],output_pin[FSP_OUTPUTS][FSP_SYMBOL_LEN+1];
     char annotation[FSP_ACTIONS][FSP_SYMBOL_LEN+1];} fsp_profile;
 typedef enum {FSD_OK,FSD_BAD_IMAGE,FSD_NO_PROFILE,FSD_INPUT,FSD_TIME,FSD_DUPLICATE,
-              FSD_BUSY,FSD_GRAPH,FSD_EMPTY,FSD_CAPABILITY} fsd_result;
+              FSD_BUSY,FSD_GRAPH,FSD_EMPTY,FSD_CAPABILITY,FSD_TIMEOUT,FSD_INTERRUPTED} fsd_result;
 typedef struct {
     fsp_profile bank[2];uint8_t slot;bool loaded;uint32_t generation;uint64_t elapsed_ms;bool scan_gap;
     fsp_state state;fsp_input samples[FSP_INPUTS];uint32_t stamps[FSP_INPUTS];
     bool staged[FSP_INPUTS];fsp_input pending[FSP_INPUTS];
 } fsd_device;
+uint32_t fsp_crc32(const uint8_t *p,size_t n);
 size_t fsp_encode(const fsp_profile *p,uint8_t *buf,size_t cap);
 bool fsp_decode(fsp_profile *dest,const uint8_t *buf,size_t size);
 void fsd_init(fsd_device *d);

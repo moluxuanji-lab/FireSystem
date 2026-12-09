@@ -82,3 +82,13 @@ add_test(NAME tst_portable_scan COMMAND tst_portable_scan)
 add_executable(tst_offline_project tst_offline_project.cpp)
 target_link_libraries(tst_offline_project PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_offline_project COMMAND tst_offline_project -o -,txt)
+
+add_executable(tst_virtual_workbench tst_virtual_workbench.cpp)
+target_compile_definitions(tst_virtual_workbench PRIVATE PROJECT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../src/examples/projects")
+target_link_libraries(tst_virtual_workbench PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_virtual_workbench COMMAND tst_virtual_workbench -o -,txt)
+foreach(t tst_virtual_workbench tst_settings_ui)
+    add_dependencies(${t} FireSystemVirtualController)
+    add_custom_command(TARGET ${t} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualController> $<TARGET_FILE_DIR:${t}>)
+endforeach()

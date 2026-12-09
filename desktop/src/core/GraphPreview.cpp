@@ -26,6 +26,9 @@ bool ident(const QString &s) {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z][A-Za-z0-9_.-]{0,39}\\z"));
     return re.match(s).hasMatch();
 }
+bool eventCode(const QString &s) {
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z][A-Za-z0-9_.-]{0,47}\\z"));return re.match(s).hasMatch();
+}
 bool i32(const QJsonValue &v,int lo,int hi,int *out=nullptr) {
     const auto n=v.toInteger(std::numeric_limits<qint64>::min());
     if(n<lo||n>hi)return false;
@@ -87,7 +90,7 @@ QString parse(const QJsonObject &d,Graph &g) {
         int target=0,ms=0; fsp_action_op opcode=FSP_ALARM;bool ok=false;QString annotation;
         if(op=="alarm"||op=="log"){
             opcode=op=="alarm"?FSP_ALARM:FSP_CUSTOM_LOG;annotation=a["code"].toString();
-            ok=exact(a,{"id","op","when","code"})&&ident(annotation) &&
+            ok=exact(a,{"id","op","when","code"})&&eventCode(annotation) &&
                 (op=="log"?annotation.startsWith("USER.")&&annotation.size()>5:!annotation.startsWith("USER."));
         }else if(op=="stop"){
             opcode=FSP_STOP;target=g.outs.indexOf(a["output"].toString());ok=exact(a,{"id","op","when","output"});

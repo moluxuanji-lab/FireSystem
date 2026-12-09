@@ -11,6 +11,7 @@ Q_IMPORT_QML_PLUGIN(FireSystem_UIPlugin)
 
 #include "core/SettingsService.h"
 #include "core/GraphPreview.h"
+#include "core/ProjectImage.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <cstdio>
@@ -18,13 +19,18 @@ Q_IMPORT_QML_PLUGIN(FireSystem_UIPlugin)
 
 int main(int argc, char *argv[])
 {
-    if(argc==2 && std::strcmp(argv[1],"--compile-simulation")==0) {
+    if(argc==2 && (!std::strcmp(argv[1],"--compile-simulation")||!std::strcmp(argv[1],"--replay-simulation")||!std::strcmp(argv[1],"--compile-project-simulation"))) {
         QFile in,out;
         if(!in.open(stdin,QIODevice::ReadOnly)||!out.open(stdout,QIODevice::WriteOnly))return 2;
         const auto bytes=in.read(256*1024+1);if(bytes.size()>256*1024)return 3;
         QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
         if(error.error!=QJsonParseError::NoError||!doc.isObject())return 3;
-        const auto image=FireSystem::GraphPreview::compileImage(doc.object());
+        if(!std::strcmp(argv[1],"--replay-simulation")){
+            const auto o=doc.object();if(!o["graph"].isObject()||!o["changes"].isArray()||!o["endMs"].isDouble())return 3;
+            const auto r=FireSystem::GraphPreview::replay(o["graph"].toObject(),o["changes"].toArray(),o["endMs"].toInt(-1));
+            const auto result=QJsonDocument(r).toJson(QJsonDocument::Compact);return out.write(result)==result.size()&&out.flush()?0:5;
+        }
+        const auto image=!std::strcmp(argv[1],"--compile-project-simulation")?FireSystem::compileSimulationProject(doc.object()):FireSystem::GraphPreview::compileImage(doc.object());
         if(image.isEmpty()){std::fputs("Invalid simulation graph.\n",stderr);return 4;}
         const auto hex=image.toHex()+'\n';return out.write(hex)==hex.size()&&out.flush()?0:5;
     }
