@@ -32,7 +32,7 @@ ApplicationWindow {
             : service.theme === "light" ? FluThemeType.Light : FluThemeType.System
     }
 
-    title: "FireSystem · " + tr(currentPage === "workflow" ? "流程设计" : currentPage === "logs" ? "日志与审计"
+    title: "FireSystem · " + tr(currentPage === "workflow" ? "流程设计" : currentPage === "scenario-book" ? "验收工况" : currentPage === "logs" ? "日志与审计"
         : currentPage === "config" || currentPage === "projects" ? "参数配置" : "设置")
     width: 1120
     height: 740
@@ -93,6 +93,7 @@ ApplicationWindow {
                 case "projects":
                 case "config": return projectProfile
                 case "graph-designer": return designer
+                case "scenario-book": return scenarioBook
                 case "workflow": return window.service.activeOfflineProject.workflow?.format==="firesystem.scan-graph"?designer:workflow
                 case "logs": return logs
                 case "login": return login
@@ -148,6 +149,7 @@ ApplicationWindow {
 
     Component { id: virtualBenchPage; VirtualWorkbenchPage {service:window.service; route:window.currentPage} }
     Component { id: projectProfile; ProjectProfilePage { service: window.service } }
+    Component { id: scenarioBook; ScenarioBookPage { service: window.service } }
     Component { id: designer; GraphDesignerPage { service:window.service } }
     Component { id: workflow; WorkflowPreviewPage { service: window.service } }
     Component { id: logs; SimulationLogsPage { service: window.service } }

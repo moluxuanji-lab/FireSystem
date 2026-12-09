@@ -146,6 +146,10 @@ public:
     Q_INVOKABLE QVariantMap readSimulationTemplate(const QString &id) const;
     Q_INVOKABLE QVariantMap canonicalWorkflow(const QVariantMap &workflow) const;
     Q_INVOKABLE QVariantMap exportVirtualJournal(const QUrl &url) const;
+    Q_INVOKABLE QVariantMap scenarioContext() const;
+    Q_INVOKABLE QVariantMap loadScenarioBook() const;
+    Q_INVOKABLE QVariantMap saveScenarioBook(const QVariantMap &document) const;
+    Q_INVOKABLE QVariantMap runScenarioBook(const QVariantMap &document, const QString &caseId) const;
     Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
     Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
@@ -211,6 +215,7 @@ signals:
     void toastRequested(const QString &message, const QString &kind);
 
 private:
+    QString scenarioBookPath(const QString &projectId) const;
     bool m_priorAuditPending=false;
     QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);
     struct PendingSettingsImport {

@@ -109,6 +109,14 @@ I18nCatalog::I18nCatalog(QObject *parent)
     add("运行总览", "Overview", "Обзор", "Übersicht", "Vue d’ensemble", "Vista general");
     add("设备监控", "Device monitor", "Мониторинг устройств", "Geräteüberwachung", "Suivi des équipements", "Monitor de equipos");
     add("告警中心", "Alarms", "Тревоги", "Alarme", "Alarmes", "Alarmas");
+    add("验收工况", "Acceptance scenarios", "Сценарии приёмки", "Abnahmeszenarien", "Scénarios de réception", "Escenarios de aceptación");
+    add("离线工况包", "Offline scenario pack");
+    add("输入轨迹", "Input timeline");
+    add("运行当前", "Run current");
+    add("运行整组", "Run all");
+    add("保存工况", "Save scenarios");
+    add("无法判定", "Inconclusive");
+    add("历史结果 · 待重跑", "History only · rerun required");
     add("工程配置", "Engineering", "Проектирование", "Projektierung", "Ingénierie", "Ingeniería");
     add("参数配置", "Parameters", "Параметры", "Parameter", "Paramètres", "Parámetros");
     add("协议设计", "Protocol designer", "Редактор протоколов", "Protokolleditor", "Éditeur de protocoles", "Editor de protocolos");

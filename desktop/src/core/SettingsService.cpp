@@ -5,6 +5,7 @@
 #include "WorkflowPreview.h"
 #include "OfflineProject.h"
 #include "GraphPreview.h"
+#include "ScenarioBook.h"
 
 #include <QJsonArray>
 
@@ -59,6 +60,7 @@ constexpr PageEntry pages[] = {
     {"protocol", "协议设计", "network", "engineering"},
     {"workflow", "流程设计", "flow", "engineering"},
     {"graph-designer","可编程流程图","flow","engineering"},
+    {"scenario-book","验收工况","log","engineering"},
     {"maintenance", "维护工具", "settings", ""},
     {"controls", "控制与气瓶", "bottle", "maintenance"},
     {"upgrade", "固件升级", "up", "maintenance"},
@@ -318,8 +320,8 @@ QVariantMap SettingsService::virtualAction(const QString &op,const QVariantMap &
 }
 void SettingsService::keepUiDraft(const QString &page,int epoch,const QVariantMap &fields)
 {
-    if(!unlocked()||epoch!=m_draftEpoch||(page!="project"&&page!="graph"))return;
-    if(QJsonDocument(QJsonObject::fromVariantMap(fields)).toJson(QJsonDocument::Compact).size()>kMaxJsonImportBytes)return;
+    if(!unlocked()||epoch!=m_draftEpoch||(page!="project"&&page!="graph"&&page!="scenarios"))return;
+    if(QJsonDocument(QJsonObject::fromVariantMap(fields)).toJson(QJsonDocument::Compact).size()>(page=="scenarios"?ScenarioBook::maxFileBytes+4096:kMaxJsonImportBytes))return;
     m_uiDrafts[page]=fields;
 }
 QVariantMap SettingsService::uiDraft(const QString &page) const
@@ -415,6 +417,63 @@ QVariantMap SettingsService::exportVirtualJournal(const QUrl &url) const
     if(path.isEmpty()||!writeJsonFile(path,m_virtualBench.journal(),&reason))
         return {{"ok",false},{"error",reason.isEmpty()?QStringLiteral("需要本地日志路径"):reason}};
     return {{"ok",true}};
+}
+
+QString SettingsService::scenarioBookPath(const QString &projectId) const
+{
+    const auto prefix = ScenarioBook::digest(QJsonObject{{"projectId", projectId}});
+    return QDir(m_storageDir).filePath(QStringLiteral("scenario-book-%1.json").arg(prefix));
+}
+
+QVariantMap SettingsService::scenarioContext() const
+{
+    if (!unlocked()) return {};
+    const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
+    const auto graph = QJsonObject::fromVariantMap(canonicalWorkflow(project["workflow"].toObject().toVariantMap()));
+    const auto draft = QJsonObject::fromVariantMap(uiDraft("graph").value("graph").toMap());
+    return {{"projectId", project["projectId"].toString()}, {"name", project["name"].toString()},
+            {"projectSha256", ScenarioBook::digest(project)}, {"graphSha256", ScenarioBook::digest(graph)},
+            {"graphDraftPending", !draft.isEmpty() && draft != graph}, {"graph", graph.toVariantMap()},
+            {"maxCases", ScenarioBook::maxCases}, {"maxSamples", ScenarioBook::maxSamples},
+            {"maxExpectations", ScenarioBook::maxExpectations}};
+}
+
+QVariantMap SettingsService::loadScenarioBook() const
+{
+    if (!unlocked()) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const auto id = activeOfflineProject().value("projectId").toString();
+    return ScenarioBook::load(scenarioBookPath(id), id).toVariantMap();
+}
+
+QVariantMap SettingsService::saveScenarioBook(const QVariantMap &document) const
+{
+    if (!unlocked()) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const auto id = activeOfflineProject().value("projectId").toString();
+    const auto error = ScenarioBook::save(scenarioBookPath(id), QJsonObject::fromVariantMap(document), id);
+    return {{"ok", error.isEmpty()}, {"error", error}};
+}
+
+QVariantMap SettingsService::runScenarioBook(const QVariantMap &document, const QString &caseId) const
+{
+    if (!unlocked()) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
+    const auto id = project["projectId"].toString();
+    const auto book = QJsonObject::fromVariantMap(document);
+    const auto error = ScenarioBook::validate(book, id);
+    if (!error.isEmpty()) return {{"ok", false}, {"error", error}};
+    const auto context = scenarioContext();
+    if (context.value("graphDraftPending").toBool())
+        return {{"ok", false}, {"error", QStringLiteral("有未应用的流程草稿；请先应用或撤销，再运行工况")}};
+    const auto graph = QJsonObject::fromVariantMap(context.value("graph").toMap());
+    const auto cases = book["cases"].toArray();
+    QVariantMap reports;
+    for (const auto &item : cases) {
+        const auto c = item.toObject();
+        const auto key = c["id"].toString();
+        if (caseId.isEmpty() || key == caseId) reports[key] = ScenarioBook::evaluate(project, graph, c).toVariantMap();
+    }
+    if (reports.isEmpty()) return {{"ok", false}, {"error", QStringLiteral("没有选定可运行的工况")}};
+    return {{"ok", true}, {"reports", reports}};
 }
 
 QVariantMap SettingsService::simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const

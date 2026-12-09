@@ -21,6 +21,8 @@ qt_add_library(${CORE_TARGET} STATIC
     ../../common/preview/image.h
     ../../common/preview/scan.c
     ../../common/preview/scan.h
+    core/ScenarioBook.h
+    core/ScenarioBook.cpp
     core/GraphPreview.cpp
     core/GraphPreview.h
     core/OfflineProject.h
@@ -96,6 +98,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/components/WorkbenchStyle.qml
         qml/pages/VirtualWorkbenchPage.qml
         qml/pages/GraphDesignerPage.qml
+        qml/pages/ScenarioBookPage.qml
         qml/pages/ProjectProfilePage.qml
         qml/pages/WorkflowPreviewPage.qml
         qml/pages/SimulationLogsPage.qml

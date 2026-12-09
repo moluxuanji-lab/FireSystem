@@ -131,3 +131,9 @@ foreach(t tst_registered_tools tst_settings_ui)
     add_custom_command(TARGET ${t} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualTerminalPeer> $<TARGET_FILE:FireSystemVirtualUsbcan> $<TARGET_FILE:FireSystemVirtualProbe> $<TARGET_FILE_DIR:${t}>)
 endforeach()
 add_test(NAME tst_registered_tools COMMAND tst_registered_tools -o -,txt)
+
+add_executable(tst_scenario_book tst_scenario_book.cpp)
+target_link_libraries(tst_scenario_book PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_scenario_book COMMAND tst_scenario_book -o -,txt)
+add_test(NAME tst_scenario_gui_cold_restart COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_scenario_cold_restart.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/scenarios_gui")

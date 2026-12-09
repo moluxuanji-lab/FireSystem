@@ -10,6 +10,12 @@ Item {
     readonly property int inset: viewportWidth <= 760 ? 12 : viewportWidth <= 1000 ? 15
         : viewportWidth <= 1250 ? 20 : Math.min(40, Math.round(viewportWidth * 0.0225))
 
+    // Place an in-page result in view without introducing a second outer scroll area.
+    function reveal(item) {
+        const y = item.mapToItem(scroll.contentItem, 0, 0).y
+        scroll.contentY = Math.max(0, Math.min(y - 12, scroll.contentHeight - scroll.height))
+    }
+
     Flickable {
         id: scroll
         anchors.fill: parent
