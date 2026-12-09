@@ -15,7 +15,7 @@ QJsonObject sample(int at, const char *id, const char *pin, QJsonValue value)
     return {{"timeMs", at}, {"input", id}, {"physical", pin}, {"value", value}};
 }
 
-QJsonObject event(const char *kind, const char *id, const char *code, int from, int to)
+QJsonObject expectsEvent(const char *kind, const char *id, const char *code, int from, int to)
 {
     return {{"kind", kind}, {"subject", id}, {"code", code}, {"fromMs", from}, {"toMs", to}};
 }
@@ -74,16 +74,16 @@ private slots:
         const auto bytes = compileSimulationProject(p);
         QVERIFY(!bytes.isEmpty());
         const QJsonArray data{sample(200,"bypass","DI4",1), sample(400,"limit","DI2",1)};
-        const auto ok = ScenarioBook::evaluate(p, g, scenario(data, {event("occurs","ready","READY",400,400),
-            event("absent","alternate","READY",300,600), endOutput(false)}));
+        const auto ok = ScenarioBook::evaluate(p, g, scenario(data, {expectsEvent("occurs","ready","READY",400,400),
+            expectsEvent("absent","alternate","READY",300,600), endOutput(false)}));
         QCOMPARE(ok["status"].toString(), "pass");
         QCOMPARE(ok["checks"].toArray().at(0).toObject()["timeMs"].toInt(), 400);
         QCOMPARE(ok["observedThroughMs"].toInt(), 600);
         QCOMPARE(ok["first"].toInt(), -1);
 
         const auto bad = ScenarioBook::evaluate(p, g, scenario(data, {
-            event("occurs","no-source","READY",0,400), event("occurs","ready","READY",0,399),
-            event("absent","alternate","READY",200,200), endOutput(true)}));
+            expectsEvent("occurs","no-source","READY",0,400), expectsEvent("occurs","ready","READY",0,399),
+            expectsEvent("absent","alternate","READY",200,200), endOutput(true)}));
         QCOMPARE(bad["status"].toString(), "fail");
         QCOMPARE(bad["checks"].toArray().at(0).toObject()["status"].toString(), "unknown");
         QCOMPARE(bad["first"].toInt(), 1);
@@ -101,12 +101,12 @@ private slots:
     {
         const auto g = graph();
         const auto p = project();
-        const auto must = event("occurs","ready","READY",0,600);
+        const auto must = expectsEvent("occurs","ready","READY",0,600);
         for (const auto &bad : {scenario({},{}), scenario({sample(10,"limit","DI2",1)},{must}),
                 scenario({sample(0,"limit","DI1",1)},{must}), scenario({sample(600,"limit","DI2",2)},{must}),
                 scenario({sample(0,"limit","DI2",1),sample(0,"limit","DI2",0)},{must}),
-                scenario({}, {event("absent","ready","READY",500,100)}),
-                scenario({}, {event("absent","ready","READY",0,700)}),
+                scenario({}, {expectsEvent("absent","ready","READY",500,100)}),
+                scenario({}, {expectsEvent("absent","ready","READY",0,700)}),
                 scenario({}, {QJsonObject{{"kind","output"},{"subject","not-mapped"},{"on",true}}})}) {
             const auto r = ScenarioBook::evaluate(p,g,bad);
             QCOMPARE(r["status"].toString(), "unknown");
@@ -114,7 +114,7 @@ private slots:
         const auto none = ScenarioBook::evaluate(p,g,scenario({}, {must}));
         QCOMPARE(none["status"].toString(), "fail"); // Full coverage proves a missing event.
         const auto both = ScenarioBook::evaluate(p,g,scenario({sample(0,"limit","DI2",1),sample(0,"bypass","DI4",1)},
-                {event("occurs","ready","READY",0,0),event("occurs","alternate","READY",0,0)}));
+                {expectsEvent("occurs","ready","READY",0,0),expectsEvent("occurs","alternate","READY",0,0)}));
         QCOMPARE(both["status"].toString(),"pass");
     }
 
@@ -125,9 +125,9 @@ private slots:
         QJsonArray data;
         for (int i=0; i<145; ++i) data.append(sample(i*100,"limit","DI2",i%2));
         data.append(sample(14600,"bypass","DI4",1));
-        const auto r = ScenarioBook::evaluate(p,g,scenario(data,{event("absent","alternate","READY",0,15000),
-            event("occurs","alternate","READY",14600,14600),event("absent","alternate","READY",0,100),
-            event("absent","ready","READY",0,15000),endOutput(false)},15000));
+        const auto r = ScenarioBook::evaluate(p,g,scenario(data,{expectsEvent("absent","alternate","READY",0,15000),
+            expectsEvent("occurs","alternate","READY",14600,14600),expectsEvent("absent","alternate","READY",0,100),
+            expectsEvent("absent","ready","READY",0,15000),endOutput(false)},15000));
         QVERIFY(r["executionComplete"].toBool());
         QVERIFY(r["omittedRecords"].toInt() > 0);
         const auto checks = r["checks"].toArray();
@@ -145,7 +145,7 @@ private slots:
 
         const auto cg = graph(false,true);
         const auto conflict = ScenarioBook::evaluate(project(cg),cg,scenario({sample(0,"limit","DI2",1),sample(0,"bypass","DI4",1)},
-            {event("absent","ready","READY",0,600),endOutput(false)}));
+            {expectsEvent("absent","ready","READY",0,600),endOutput(false)}));
         QVERIFY(!conflict["executionComplete"].toBool());
         QCOMPARE(conflict["status"].toString(),"unknown");
         QCOMPARE(conflict["location"].toString(),"t=0");

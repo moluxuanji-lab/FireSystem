@@ -40,6 +40,13 @@ bool token(const QJsonValue &value)
     return simpleId(value, pattern);
 }
 
+bool caseToken(const QJsonValue &value)
+{
+    // The GUI generates local IDs. Restrict file imports to the same namespace.
+    static const QRegularExpression pattern(QStringLiteral("\\Acase-[1-9][0-9]?\\z"));
+    return simpleId(value, pattern);
+}
+
 bool projectToken(const QJsonValue &value)
 {
     static const QRegularExpression pattern(QStringLiteral("\\A[A-Za-z0-9][A-Za-z0-9_.-]{0,47}\\z"));
@@ -67,7 +74,7 @@ bool nonemptyName(const QJsonValue &v)
 
 bool caseShape(const QJsonObject &c)
 {
-    if (!keys(c, {"id", "name", "endMs", "samples", "expectations"}) || !token(c["id"]) || !nonemptyName(c["name"])
+    if (!keys(c, {"id", "name", "endMs", "samples", "expectations"}) || !caseToken(c["id"]) || !nonemptyName(c["name"])
         || !boundedInteger(c["endMs"], 0, maxTimelineMs) || !c["samples"].isArray() || !c["expectations"].isArray()) return false;
     const auto samples = c["samples"].toArray();
     if (samples.size() > maxSamples) return false;
