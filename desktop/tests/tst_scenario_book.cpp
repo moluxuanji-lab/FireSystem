@@ -160,17 +160,17 @@ private slots:
         const auto path = d.filePath("book.json");
         const auto id = p["projectId"].toString();
         auto book = ScenarioBook::blank(id);
-        QCOMPARE(ScenarioBook::load(path,id)["document"], book);
+        QCOMPARE(ScenarioBook::load(path,id)["document"].toObject(), book);
         const auto c = scenario({}, {endOutput(false)});
         book["cases"] = QJsonArray{c};
         book["reports"] = QJsonObject{{"case-1",ScenarioBook::evaluate(p,g,c)}};
         QCOMPARE(ScenarioBook::save(path,book,id), QString());
-        QCOMPARE(ScenarioBook::load(path,id)["document"], book);
+        QCOMPARE(ScenarioBook::load(path,id)["document"].toObject(), book);
         QVERIFY(!ScenarioBook::load(path,"elsewhere")["ok"].toBool());
         auto bad = book;
         bad["cases"] = QJsonArray{c,c};
         QVERIFY(!ScenarioBook::save(path,bad,id).isEmpty());
-        QCOMPARE(ScenarioBook::load(path,id)["document"], book); // Last valid bytes survive validation failure.
+        QCOMPARE(ScenarioBook::load(path,id)["document"].toObject(), book); // Last valid bytes survive validation failure.
         QFile edit(path);
         QVERIFY(edit.open(QIODevice::WriteOnly | QIODevice::Truncate));
         edit.write("not JSON");
