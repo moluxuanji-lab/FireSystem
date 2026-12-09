@@ -207,6 +207,8 @@ WorkbenchPage {
         }
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;text:page.t("样本数")+" · "+page.frames.length}
         Text {Layout.fillWidth:true;visible:!!page.result;text:page.result?(page.result.ok?page.t("仿真通过"):page.t("仿真失败（部分记录）")):"";color:page.result&&page.result.ok?WorkbenchStyle.ink:WorkbenchStyle.danger}
+        Text {Layout.fillWidth:true;visible:page.result&&page.result.journal&&page.result.journal.omittedRecords>0
+            text:visible?page.t("显示记录已达上限，未显示")+" · "+page.result.journal.omittedRecords:"";color:WorkbenchStyle.muted}
         Repeater {model:page.result && page.result.journal?page.result.journal.records.slice(-32):[]
             Text {required property var modelData;Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.ink
                 text:modelData.timeMs+" ms    "+modelData.event+"    "+modelData.detail;textFormat:Text.PlainText}}

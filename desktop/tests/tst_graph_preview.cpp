@@ -24,6 +24,7 @@ class TestGraphPreview:public QObject {
     Q_OBJECT
 private slots:
     void timedReplayAndFreshness();
+    void logBudgetDoesNotChangeSimulation();
     void invalidDraftCases();
     void invalidTraceAndRuntimeFailures();
 };
@@ -37,6 +38,14 @@ void TestGraphPreview::timedReplayAndFreshness(){
     const auto r=GraphPreview::replay(g,{c(0,80),c(100,QJsonValue::Null),c(200,90)},500);
     QCOMPARE(times(r,"LEVEL1"),QList<int>{400});
     const auto below=GraphPreview::replay(g,{c(0,79)},200);QVERIFY(times(below,"PULSE_STARTED").isEmpty());
+}
+void TestGraphPreview::logBudgetDoesNotChangeSimulation(){
+    auto g=graph();auto a=g["actions"].toArray();auto log=a.last().toObject();
+    for(int i=0;i<32;++i){log["id"]="extra"+QString::number(i);a.append(log);}g["actions"]=a;
+    QJsonArray frames;for(int t=0;t<10000;t+=1000){frames.append(c(t,80));frames.append(c(t+700,70));}
+    const auto r=GraphPreview::replay(g,frames,10000);QVERIFY(r["ok"].toBool());QVERIFY(!r["outputs"].toObject()["indicator"].toBool());
+    const auto j=r["journal"].toObject();QVERIFY(j["omittedRecords"].toInt()>0);QCOMPARE(j["records"].toArray().size(),256);
+    QCOMPARE(j["records"].toArray().last().toObject()["event"].toString(),QString("REPLAY_FINISHED"));
 }
 void TestGraphPreview::invalidDraftCases() {
     auto g=graph(); auto nodes=g["nodes"].toArray();auto n=nodes[0].toObject();n["input"]="missing";nodes[0]=n;

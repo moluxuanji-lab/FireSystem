@@ -96,6 +96,23 @@ bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
 }
 void fsd_init(fsd_device *d){if(d) memset(d,0,sizeof *d);}
 const fsp_profile *fsd_active(const fsd_device *d){return d&&d->loaded?&d->bank[d->slot]:0;}
+static unsigned channel(const char *s,const char *prefix,unsigned maximum) {
+    const size_t n=strlen(prefix);if(strncmp(s,prefix,n)||s[n]<'1'||s[n]>'9')return 0;
+    unsigned value=0;for(const char *v=s+n;*v;++v){if(*v<'0'||*v>'9')return 0;value=value*10+(unsigned)(*v-'0');if(value>maximum)return 0;}return value;
+}
+bool fsd_profile_supported(const fsp_profile *g) {
+    if(!g||!profile_ok(g))return false;
+    for(unsigned i=0;i<g->p.inputs;++i){
+        const char *pin=g->input_pin[i];
+        if(g->binary[i]){
+            if(!channel(pin,"DI",32)&&!channel(pin,"CAN.D",16))return false;
+        }else if(!channel(pin,"AI",32)&&!channel(pin,"CAN.A",16))return false;
+    }
+    for(unsigned i=0;i<g->p.outputs;++i){const unsigned pin=channel(g->output_pin[i],"DO",16);
+        const unsigned limit=pin<=8?60000:10000;
+        if(!pin||g->p.max_pulse_ms[i]>limit)return false;}
+    return true;
+}
 int fsd_find_input(const fsd_device *d,const char *physical){
     const fsp_profile *g=fsd_active(d);if(!g||!physical)return -1;
     for(unsigned i=0;i<g->p.inputs;++i)if(!strcmp(g->input_pin[i],physical))return (int)i;
@@ -106,10 +123,11 @@ fsd_result fsd_install(fsd_device *d,const uint8_t *b,size_t n){
     if(d->loaded){for(unsigned i=0;i<FSP_OUTPUTS;++i)if(d->state.outputs[i])return FSD_BUSY;}
     const unsigned slot=d->slot^1U;fsp_profile *p=&d->bank[slot];
     if(!fsp_decode(p,b,n))return FSD_BAD_IMAGE;
+    if(!fsd_profile_supported(p))return FSD_CAPABILITY;
     if(d->generation==UINT32_MAX)return FSD_BUSY;
     if(fsp_reset(&p->p,&d->state)!=FSP_OK)return FSD_BAD_IMAGE;
     memset(d->samples,0,sizeof d->samples);memset(d->staged,0,sizeof d->staged);memset(d->stamps,0,sizeof d->stamps);
-    d->slot=(uint8_t)slot;d->loaded=true;++d->generation;return FSD_OK;
+    d->slot=(uint8_t)slot;d->loaded=true;d->elapsed_ms=0;d->scan_gap=false;++d->generation;return FSD_OK;
 }
 fsd_result fsd_sample(fsd_device *d,unsigned n,bool valid,int32_t value){
     const fsp_profile *g=fsd_active(d);if(!g)return FSD_NO_PROFILE;
@@ -121,14 +139,19 @@ fsd_result fsd_advance(fsd_device *d,uint32_t now,fsp_events *events,uint32_t *s
     if(events)events->count=0;
     if(stale)*stale=0;
     const fsp_profile *g=fsd_active(d);if(!g)return FSD_NO_PROFILE;
-    if(!events||!stale||now%g->scan_ms||(!d->state.initialized && now!=0)||
-       (d->state.initialized && (now<=d->state.last_ms||now-d->state.last_ms!=g->scan_ms)))return FSD_TIME;
+    const uint32_t delta=now-d->state.last_ms;
+    if(!events||!stale||(!d->state.initialized && now!=0)||
+       (d->state.initialized&&(!delta||delta>INT32_MAX||delta%g->scan_ms)))return FSD_TIME;
+    const bool gap=d->state.initialized&&delta>g->scan_ms;
+    if(gap){memset(d->state.hold,0,sizeof d->state.hold);memset(d->state.values,-1,sizeof d->state.values);}
     fsp_input samples[FSP_INPUTS];uint32_t times[FSP_INPUTS],expired=0;memcpy(samples,d->samples,sizeof samples);memcpy(times,d->stamps,sizeof times);
     for(unsigned i=0;i<g->p.inputs;++i){
+        if(gap&&!d->staged[i]&&samples[i].valid){samples[i]=(fsp_input){false,0};expired|=UINT32_C(1)<<i;}
         if(d->staged[i]){samples[i]=d->pending[i];times[i]=now;}
         if(samples[i].valid&&now-times[i]>=g->ttl[i]){samples[i]=(fsp_input){false,0};expired|=UINT32_C(1)<<i;}
     }
     const fsp_result result=fsp_scan(&g->p,&d->state,samples,now,events);
     if(result!=FSP_OK && result!=FSP_CONFLICT)return FSD_GRAPH;
+    d->elapsed_ms+=delta;d->scan_gap=gap;
     memcpy(d->samples,samples,sizeof samples);memcpy(d->stamps,times,sizeof times);memset(d->staged,0,sizeof d->staged);*stale=expired;return result==FSP_OK?FSD_OK:FSD_GRAPH;
 }

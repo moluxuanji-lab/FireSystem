@@ -136,11 +136,11 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
         updated.insert(input);prev=t;timeline.append({t,input,n,valid});
     }
     fsd_device device{};fsd_init(&device);const auto bytes=image(g);
-    if(fsd_install(&device,reinterpret_cast<const uint8_t *>(bytes.constData()),bytes.size())!=FSD_OK)
-        return err(QStringLiteral("流程图无效"),"image");
-    const auto &s=device.state;QJsonArray records;bool overflow=false;
+    const auto installed=fsd_install(&device,reinterpret_cast<const uint8_t *>(bytes.constData()),bytes.size());
+    if(installed!=FSD_OK)return err(installed==FSD_CAPABILITY?QStringLiteral("工程超出虚拟设备能力"):QStringLiteral("流程图无效"),"image");
+    const auto &s=device.state;QJsonArray records;int omitted=0;
     auto log=[&](int t,const QString &lvl,const QString &src,const QString &event,const QJsonObject &fields) {
-        if(records.size()>=255){overflow=true;return;}
+        if(records.size()>=255){++omitted;return;}
         records.append(QJsonObject{{"timeMs",t},{"level",lvl},{"source",src},{"event",event},{"fields",fields},
             {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
     };
@@ -172,18 +172,18 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
                 fields["flag"]=g.flags[a.target];fields["value"]=a.op==FSP_FLAG_SET;log(now,"info","workflow","FLAG_CHANGED",fields);
             }
         }
-        if(rc!=FSD_OK||overflow){
-            const bool conflict=rc!=FSD_OK;auto fail=err(conflict?QStringLiteral("模拟流程冲突"):QStringLiteral("最多支持 256 条记录"),"t="+QString::number(now));
+        if(rc!=FSD_OK){
+            const bool conflict=true;auto fail=err(QStringLiteral("模拟流程冲突"),"t="+QString::number(now));
             QJsonArray ended;QJsonObject safe;
             for(unsigned j=0;j<e.count;++j)if(e.data[j].expired)ended.append(g.outs[e.data[j].index]);
             for(int i=0;i<g.outs.size();++i)safe[g.outs[i]]=s.outputs[i];
-            QJsonObject fields{{"newActionsCommitted",!conflict},{"traceTruncated",overflow},{"deviceConnected",false}};
+            QJsonObject fields{{"newActionsCommitted",!conflict},{"omittedRecords",omitted},{"deviceConnected",false}};
             records.append(QJsonObject{{"timeMs",now},{"level","error"},{"source","simulation"},
                 {"event",conflict?"SCAN_CONFLICT":"TRACE_RECORD_LIMIT"},{"fields",fields},
                 {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
             fail["expiredOutputs"]=ended;fail["outputs"]=safe;fail["journal"]=QJsonObject{
                 {"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"outcome","failed"},
-                {"partial",true},{"records",records}};return fail;
+                {"partial",true},{"omittedRecords",omitted},{"records",records}};return fail;
         }
     }
     QJsonObject output,flags,nodes;
@@ -191,8 +191,8 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
     for(int i=0;i<g.flags.size();++i)flags[g.flags[i]]=s.flags[i];
     for(int i=0;i<g.nodes.size();++i)nodes[g.nodes[i]]=s.values[i]<0?QJsonValue::Null:QJsonValue(bool(s.values[i]));
     records.append(QJsonObject{{"timeMs",endMs},{"level","info"},{"source","simulation"},{"event","REPLAY_FINISHED"},
-        {"fields",QJsonObject{{"deviceConnected",false}}},{"detail","Virtual execution complete; deviceConnected=false."}});
-    return {{"ok",true},{"journal",QJsonObject{{"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"records",records}}},
+        {"fields",QJsonObject{{"deviceConnected",false},{"omittedRecords",omitted}}},{"detail","Virtual execution complete; deviceConnected=false."}});
+    return {{"ok",true},{"journal",QJsonObject{{"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"omittedRecords",omitted},{"records",records}}},
             {"outputs",output},{"flags",flags},{"nodes",nodes}};
 }
 } // namespace FireSystem::GraphPreview

@@ -44,7 +44,7 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
 {
     if(events)events->count=0;
     if(!s||!in||!events||!fsp_valid(p))return FSP_INVALID_PROGRAM;
-    if(s->initialized && now<s->last_ms)return FSP_TIME_ORDER;
+    if(s->initialized && (uint32_t)(now-s->last_ms)>INT32_MAX)return FSP_TIME_ORDER;
     fsp_state next=*s; fsp_events out={0}; int8_t written_flags[FSP_FLAGS]={0};
     bool pulse[FSP_OUTPUTS]={false},stop[FSP_OUTPUTS]={false};
     for(unsigned i=0;i<p->outputs;++i) {

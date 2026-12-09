@@ -78,6 +78,6 @@ QVariantMap read(const QString &path)
         }
         result.append(entry);
     }
-    return {{"ok", true}, {"records", result}};
+    return {{"ok", true}, {"records", result},{"partial",obj["partial"].toBool()},{"omittedRecords",obj["omittedRecords"].toInt(0)}};
 }
 } // namespace FireSystem::SimulationJournal

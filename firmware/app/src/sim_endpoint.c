@@ -17,7 +17,7 @@ static bool value(const char *s,int32_t *out){
     *out=neg?-(int32_t)v:(int32_t)v;return true;
 }
 static void result(fsd_result r,fs_sim_emit emit){
-    static const char *const msg[]={"OK","ERR image","ERR no-profile","ERR input","ERR time","ERR duplicate","ERR active","ERR graph-conflict","ERR empty"};
+    static const char *const msg[]={"OK","ERR image","ERR no-profile","ERR input","ERR time","ERR duplicate","ERR active","ERR graph-conflict","ERR empty","ERR capability"};
     emit((unsigned)r<sizeof msg/sizeof *msg?msg[r]:"ERR state");
 }
 bool fs_sim_dispatch(fsd_device *d,char *line,fs_sim_emit out){
@@ -26,6 +26,7 @@ bool fs_sim_dispatch(fsd_device *d,char *line,fs_sim_emit out){
     if(!n){out("ERR syntax");return true;}
     if(!strcmp(w[0],"end")&&n==1){out("BYE");return false;}
     if(!strcmp(w[0],"id")&&n==1){out("ID FSSIM/1 chip=simulated uid=unavailable io=memory commands=install,sample,offline,tick,status");return true;}
+    if(!strcmp(w[0],"caps")&&n==1){out("CAPS virtual-board/1 analog=AI1..32,CAN.A1..16 digital=DI1..32,CAN.D1..16 DO1..8=60000ms DO9..16=10000ms");out("OK");return true;}
     if(!strcmp(w[0],"install")&&n==2){
         size_t k=strlen(w[1]);if(!k||k%2||k/2>sizeof encoded){out("ERR image");return true;}
         for(size_t i=0;i<k/2;++i){int a=nibble(w[1][2*i]),b=nibble(w[1][2*i+1]);if(a<0||b<0){out("ERR image");return true;}encoded[i]=(uint8_t)(16*a+b);}
@@ -43,6 +44,7 @@ bool fs_sim_dispatch(fsd_device *d,char *line,fs_sim_emit out){
     if(!strcmp(w[0],"tick")&&n==2){
         uint32_t now=0,stale=0;fsp_events events;if(!number(w[1],UINT32_MAX,&now)){out("ERR time");return true;}
         fsd_result r=fsd_advance(d,now,&events,&stale);
+        if((r==FSD_OK||r==FSD_GRAPH)&&d->scan_gap)out("AUDIT scan-gap prior-samples=unknown continuous-windows=reset");
         for(unsigned i=0;i<FSP_INPUTS;++i)if(stale&(UINT32_C(1)<<i)){snprintf(buf,sizeof buf,"AUDIT stale time=%lu input=%u",(unsigned long)now,i);out(buf);}
         for(unsigned i=0;i<events.count;++i){
             snprintf(buf,sizeof buf,"AUDIT %s time=%lu index=%u",events.data[i].expired?"expired":"action",

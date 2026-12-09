@@ -16,7 +16,7 @@
       },
       {
         "id": "bms",
-        "physical": "CAN.BMS",
+        "physical": "CAN.A1",
         "kind": "analog",
         "ttlMs": 15000
       },
