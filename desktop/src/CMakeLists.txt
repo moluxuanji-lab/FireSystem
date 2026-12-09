@@ -5,6 +5,10 @@ set(APP_TARGET ${PROJECT_NAME}App)
 qt_add_library(${CORE_TARGET} STATIC
     core/I18nCatalog.h
     core/I18nCatalog.cpp
+    ../../common/preview/scan.c
+    ../../common/preview/scan.h
+    core/GraphPreview.cpp
+    core/GraphPreview.h
     core/OfflineProject.h
     core/OfflineProject.cpp
     core/WorkflowPreview.cpp
@@ -26,6 +30,7 @@ qt_add_library(${CORE_TARGET} STATIC
 target_include_directories(${CORE_TARGET}
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../common/preview"
 )
 
 target_link_libraries(${CORE_TARGET}

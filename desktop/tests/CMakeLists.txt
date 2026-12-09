@@ -59,6 +59,18 @@ add_executable(tst_workflow_preview tst_workflow_preview.cpp)
 target_link_libraries(tst_workflow_preview PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_workflow_preview COMMAND tst_workflow_preview -o -,txt)
 
+add_executable(tst_graph_preview tst_graph_preview.cpp)
+target_link_libraries(tst_graph_preview PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_graph_preview COMMAND tst_graph_preview -o -,txt)
+
+add_executable(tst_portable_scan ../../common/preview/test_scan.c ../../common/preview/scan.c)
+if(MSVC)
+    target_compile_options(tst_portable_scan PRIVATE /UNDEBUG)
+else()
+    target_compile_options(tst_portable_scan PRIVATE -UNDEBUG)
+endif()
+add_test(NAME tst_portable_scan COMMAND tst_portable_scan)
+
 add_executable(tst_offline_project tst_offline_project.cpp)
 target_link_libraries(tst_offline_project PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_offline_project COMMAND tst_offline_project -o -,txt)

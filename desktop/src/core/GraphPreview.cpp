@@ -1,0 +1,170 @@
+#include "GraphPreview.h"
+#include "scan.h"
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStringList>
+#include <array>
+#include <limits>
+
+namespace FireSystem::GraphPreview {
+namespace {
+struct Graph {
+    fsp_program p{};
+    int scanMs=0;
+    QStringList ins, inputPins, outs, outputPins, flags, nodes, actions, annotations;
+    std::array<int,FSP_INPUTS> ttl{};
+    std::array<bool,FSP_INPUTS> binary{};
+};
+bool exact(const QJsonObject &o, std::initializer_list<const char*> keys)
+{
+    if(o.size()!=int(keys.size()))return false;
+    for(auto k:keys)if(!o.contains(k))return false;
+    return true;
+}
+bool ident(const QString &s) {
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z][A-Za-z0-9_.-]{0,39}\\z"));
+    return re.match(s).hasMatch();
+}
+bool i32(const QJsonValue &v,int lo,int hi,int *out=nullptr) {
+    const auto n=v.toInteger(std::numeric_limits<qint64>::min());
+    if(n<lo||n>hi)return false;
+    if(out)*out=int(n);return true;
+}
+bool appendId(QStringList &names, const QJsonValue &v) {
+    const auto s=v.toString(); if(!ident(s)||names.contains(s))return false; names<<s;return true;
+}
+QString parse(const QJsonObject &d,Graph &g) {
+    auto bad=[](QString field,int idx=-1){return idx<0?field:field+"["+QString::number(idx)+"]";};
+    if(!exact(d,{"format","version","scanMs","inputs","outputs","flags","nodes","actions"}) ||
+        d["format"]!=QJsonValue("firesystem.scan-graph")||d["version"].toDouble(-1)!=1.0 ||
+        !i32(d["scanMs"],1,1000,&g.scanMs))return bad("graph");
+    const auto count=[&](const char* key,int max){return d[key].isArray()&&d[key].toArray().size()<=max;};
+    if(!count("inputs",FSP_INPUTS)||!count("outputs",FSP_OUTPUTS)||!count("flags",FSP_FLAGS)||
+        !count("nodes",FSP_NODES)||!count("actions",FSP_ACTIONS))return bad("limits");
+    for(const auto &v:d["inputs"].toArray()){
+        const auto a=v.toObject();const int i=g.ins.size();const QString kind=a["kind"].toString();
+        if(!exact(a,{"id","physical","kind","ttlMs"})||!appendId(g.ins,a["id"])||!appendId(g.inputPins,a["physical"])||
+            (kind!="analog"&&kind!="digital")||!i32(a["ttlMs"],1,FSP_MAX_DURATION_MS,&g.ttl[i]))return bad("inputs",i);
+        g.binary[i]=kind=="digital";
+    }
+    for(const auto &v:d["outputs"].toArray()){
+        const auto a=v.toObject();const int i=g.outs.size();int duration=0;
+        if(!exact(a,{"id","physical","maxPulseMs"})||!appendId(g.outs,a["id"])||!appendId(g.outputPins,a["physical"])||
+            g.inputPins.contains(a["physical"].toString()) || !i32(a["maxPulseMs"],1,FSP_MAX_DURATION_MS,&duration))return bad("outputs",i);
+        g.p.max_pulse_ms[i]=duration;
+    }
+    for(const auto &v:d["flags"].toArray()){
+        const auto a=v.toObject(); const int i=g.flags.size();
+        if(!exact(a,{"id","initial"})||!appendId(g.flags,a["id"])||!a["initial"].isBool())return bad("flags",i);
+        g.p.initial_flags[i]=a["initial"].toBool();
+    }
+    for(const auto &v:d["nodes"].toArray()){
+        const auto a=v.toObject(); const int i=g.nodes.size(); const QString op=a["op"].toString();
+        int ix=-1,iy=0,arg=0;fsp_op opcode=FSP_GE; bool ok=false;
+        if(op=="ge"||op=="eq"){
+            ix=g.ins.indexOf(a["input"].toString());opcode=op=="ge"?FSP_GE:FSP_EQ;
+            ok=exact(a,{"id","op","input","value"})&&i32(a["value"],-1000000,1000000,&arg);
+            if(ix>=0 && g.binary[ix] && (arg<0||arg>1))ok=false;
+        }else if(op=="valid"||op=="flag"||op=="output"){
+            const char *key=op=="valid"?"input":"ref";
+            ix=(op=="valid"?g.ins:op=="flag"?g.flags:g.outs).indexOf(a[key].toString());
+            opcode=op=="valid"?FSP_VALID:op=="flag"?FSP_FLAG:FSP_OUTPUT;ok=exact(a,{"id","op",key});
+        }else if(op=="and"||op=="or"){
+            ix=g.nodes.indexOf(a["a"].toString());iy=g.nodes.indexOf(a["b"].toString());
+            opcode=op=="and"?FSP_AND:FSP_OR;ok=exact(a,{"id","op","a","b"});
+        }else if(op=="not"||op=="held"){
+            ix=g.nodes.indexOf(a["a"].toString());opcode=op=="not"?FSP_NOT:FSP_HELD;
+            ok=op=="not"?exact(a,{"id","op","a"}):(exact(a,{"id","op","a","ms"})&&i32(a["ms"],1,FSP_MAX_DURATION_MS,&arg));
+        }
+        if(!ok||ix<0||iy<0||!appendId(g.nodes,a["id"]))return bad("nodes",i);
+        g.p.expr[i]={uint8_t(opcode),uint8_t(ix),uint8_t(iy),arg};
+    }
+    for(const auto &v:d["actions"].toArray()){
+        const auto a=v.toObject();const int i=g.actions.size();const QString op=a["op"].toString();
+        const int when=g.nodes.indexOf(a["when"].toString());
+        int target=0,ms=0; fsp_action_op opcode=FSP_ALARM;bool ok=false;QString annotation;
+        if(op=="alarm"||op=="log"){
+            opcode=op=="alarm"?FSP_ALARM:FSP_CUSTOM_LOG;annotation=a["code"].toString();
+            ok=exact(a,{"id","op","when","code"})&&ident(annotation) &&
+                (op=="log"?annotation.startsWith("USER.")&&annotation.size()>5:!annotation.startsWith("USER."));
+        }else if(op=="pulse"){
+            opcode=FSP_PULSE;target=g.outs.indexOf(a["output"].toString());
+            ok=exact(a,{"id","op","when","output","ms"})&&i32(a["ms"],1,FSP_MAX_DURATION_MS,&ms);
+        }else if(op=="set"||op=="clear"){
+            opcode=op=="set"?FSP_FLAG_SET:FSP_FLAG_CLEAR;target=g.flags.indexOf(a["flag"].toString());
+            ok=exact(a,{"id","op","when","flag"});
+        }
+        if(!ok||when<0||target<0||!appendId(g.actions,a["id"]))return bad("actions",i);
+        g.annotations<<annotation;g.p.act[i]={uint8_t(opcode),uint8_t(when),uint8_t(target),uint32_t(ms)};
+    }
+    g.p.inputs=g.ins.size();g.p.outputs=g.outs.size();g.p.flags=g.flags.size();g.p.nodes=g.nodes.size();g.p.actions=g.actions.size();
+    return fsp_valid(&g.p)?QString():bad("graph.bounds");
+}
+QJsonObject err(const QString &key,const QString &at={}) {
+    return {{"ok",false},{"error",key},{"location",at}};
+}
+} // namespace
+QString error(const QJsonObject &graph) {Graph g;return parse(graph,g);}
+
+QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
+{
+    Graph g;const auto loc=parse(draft,g);if(!loc.isEmpty())return err(QStringLiteral("流程图无效"),loc);
+    if(endMs<0||endMs%g.scanMs||endMs/g.scanMs>10000||changes.size()>160)return err(QStringLiteral("模拟输入无效"),"scan");
+    struct Change {int at, input, value;bool valid;};QList<Change> timeline;int prev=-1;QSet<int> updated;
+    for(const auto &v:changes){
+        const auto c=v.toObject();int t=0,n=0;const int input=g.inputPins.indexOf(c["physical"].toString());
+        if(!exact(c,{"timeMs","physical","value"})||input<0||!i32(c["timeMs"],0,endMs,&t)||t<prev||t%g.scanMs)
+            return err(QStringLiteral("模拟输入无效"),"changes["+QString::number(timeline.size())+"]");
+        if(t!=prev)updated.clear();
+        const bool valid=!c["value"].isNull();
+        if(updated.contains(input)||(valid&&(!i32(c["value"],-1000000,1000000,&n)||(g.binary[input]&&(n<0||n>1)))))
+            return err(QStringLiteral("模拟输入无效"),"changes["+QString::number(timeline.size())+"]");
+        updated.insert(input);prev=t;timeline.append({t,input,n,valid});
+    }
+    fsp_state s{};fsp_reset(&g.p,&s);std::array<fsp_input,FSP_INPUTS> inputs{};
+    std::array<int,FSP_INPUTS> last{};QJsonArray records;
+    auto log=[&](int t,const QString &lvl,const QString &src,const QString &event,const QJsonObject &fields) {
+        records.append(QJsonObject{{"timeMs",t},{"level",lvl},{"source",src},{"event",event},{"fields",fields},
+            {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
+    };
+    log(0,"info","simulation","REPLAY_STARTED",{{"scanMs",g.scanMs},{"endMs",endMs}});
+    int at=0;
+    for(int now=0;now<=endMs;now+=g.scanMs){
+        while(at<timeline.size()&&timeline[at].at==now){
+            const auto c=timeline[at++];inputs[c.input]={c.valid,c.value};last[c.input]=now;
+            QJsonObject fields{{"input",g.ins[c.input]},{"physical",g.inputPins[c.input]},{"valid",c.valid}};
+            if(c.valid)fields["value"]=c.value;
+            log(now,"info","simulation","INPUT_SAMPLED",fields);
+        }
+        for(int i=0;i<g.ins.size();++i){
+            if(inputs[i].valid&&now-last[i]>=g.ttl[i]){
+                inputs[i].valid=false;log(now,"warning","simulation","INPUT_STALE",{{"input",g.ins[i]},{"physical",g.inputPins[i]}});
+            }
+        }
+        fsp_events e{};const auto rc=fsp_scan(&g.p,&s,inputs.data(),uint32_t(now),&e);
+        if(rc!=FSP_OK)return err(QStringLiteral("模拟流程冲突"),"t="+QString::number(now));
+        for(unsigned j=0;j<e.count;++j){
+            const auto hit=e.data[j];const int k=hit.index;
+            if(hit.expired){log(now,"info","workflow","PULSE_FINISHED",{{"output",g.outs[k]},{"physical",g.outputPins[k]}});continue;}
+            const auto a=g.p.act[k];QJsonObject fields{{"action",g.actions[k]},{"condition",g.nodes[a.when]}};
+            if(a.op==FSP_ALARM||a.op==FSP_CUSTOM_LOG) log(now,a.op==FSP_ALARM?"warning":"info",
+                a.op==FSP_ALARM?"workflow":"user-rule",g.annotations[k],fields);
+            else if(a.op==FSP_PULSE){
+                fields["output"]=g.outs[a.target];fields["physical"]=g.outputPins[a.target];fields["ms"]=int(a.duration_ms);
+                log(now,"info","workflow","PULSE_STARTED",fields);
+            }else{
+                fields["flag"]=g.flags[a.target];fields["value"]=a.op==FSP_FLAG_SET;log(now,"info","workflow","FLAG_CHANGED",fields);
+            }
+        }
+        if(records.size()>255)return err(QStringLiteral("最多支持 256 条记录"),"t="+QString::number(now));
+    }
+    QJsonObject output,flags,nodes;
+    for(int i=0;i<g.outs.size();++i)output[g.outs[i]]=s.outputs[i];
+    for(int i=0;i<g.flags.size();++i)flags[g.flags[i]]=s.flags[i];
+    for(int i=0;i<g.nodes.size();++i)nodes[g.nodes[i]]=s.values[i]<0?QJsonValue::Null:QJsonValue(bool(s.values[i]));
+    log(endMs,"info","simulation","REPLAY_FINISHED",{{"deviceConnected",false}});
+    return {{"ok",true},{"journal",QJsonObject{{"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"records",records}}},
+            {"outputs",output},{"flags",flags},{"nodes",nodes}};
+}
+} // namespace FireSystem::GraphPreview
