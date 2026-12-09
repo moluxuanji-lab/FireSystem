@@ -1,0 +1,42 @@
+{
+  "format": "firesystem.simulation-journal",
+  "version": 1,
+  "simulated": true,
+  "records": [
+    {
+      "timeMs": 0,
+      "level": "info",
+      "source": "replay",
+      "event": "REPLAY_STARTED",
+      "detail": "session=DEMO-01; mode=offline"
+    },
+    {
+      "timeMs": 180,
+      "level": "info",
+      "source": "sensor-02",
+      "event": "SAMPLE_RECEIVED",
+      "detail": "channel=T02; value=24.5; unit=°C; quality=simulated"
+    },
+    {
+      "timeMs": 760,
+      "level": "warning",
+      "source": "sensor-02",
+      "event": "SAMPLE_DELAYED",
+      "detail": "channel=T02; expectedPeriodMs=200; elapsedMs=580"
+    },
+    {
+      "timeMs": 910,
+      "level": "error",
+      "source": "bus-A",
+      "event": "FRAME_REJECTED",
+      "detail": "frame=42; reason=checksum; source=replay-fixture"
+    },
+    {
+      "timeMs": 1260,
+      "level": "info",
+      "source": "replay",
+      "event": "REPLAY_FINISHED",
+      "detail": "session=DEMO-01; deviceConnected=false"
+    }
+  ]
+}

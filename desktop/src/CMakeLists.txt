@@ -5,6 +5,8 @@ set(APP_TARGET ${PROJECT_NAME}App)
 qt_add_library(${CORE_TARGET} STATIC
     core/I18nCatalog.h
     core/I18nCatalog.cpp
+    core/SimulationJournal.cpp
+    core/SimulationJournal.h
     core/AccountManager.h
     core/AccountManager.cpp
     core/OfflineFileManager.h
@@ -48,6 +50,7 @@ qt_add_qml_module(${UI_TARGET}
         FluentUI
     RESOURCES
         qml/components/firesystem.svg
+        examples/sample.simlog.json
     QML_FILES
         Main.qml
         FluentUIDeps.qml
@@ -65,6 +68,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/components/WorkbenchPage.qml
         qml/components/WorkbenchSidebar.qml
         qml/components/WorkbenchStyle.qml
+        qml/pages/SimulationLogsPage.qml
         qml/pages/LoginPage.qml
         qml/pages/SettingsPage.qml
         qml/pages/SettingsAccountsPage.qml

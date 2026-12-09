@@ -1,4 +1,5 @@
 #include "SettingsService.h"
+#include "SimulationJournal.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -229,6 +230,25 @@ QVariantMap SettingsService::issuedLicenseRequest() const
 QVariantMap SettingsService::issuedRecoveryRequest() const
 {
     return m_issuedRecoveryReq.has_value() ? m_issuedRecoveryReq->toVariantMap() : QVariantMap{};
+}
+
+QVariantMap SettingsService::exampleSimulationJournal() const
+{
+    if (!pageAvailable(QStringLiteral("logs"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    auto result = SimulationJournal::read(QStringLiteral(":/qt/qml/FireSystem/UI/examples/sample.simlog.json"));
+    result.insert("origin", QStringLiteral("sample.simlog.json"));
+    return result;
+}
+
+QVariantMap SettingsService::openSimulationJournal(const QUrl &url) const
+{
+    if (!pageAvailable(QStringLiteral("logs"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
+    const QString path = QDir::fromNativeSeparators(url.toLocalFile());
+    if (!url.isLocalFile() || !url.host().isEmpty() || !QDir::isAbsolutePath(path) || path.startsWith("//"))
+        return {{"ok", false}, {"error", QStringLiteral("无法读取文件，请重新选择本地文件。")}};
+    auto result = SimulationJournal::read(path);
+    result.insert("origin", QFileInfo(path).fileName());
+    return result;
 }
 
 bool SettingsService::pageAvailable(const QString &page) const

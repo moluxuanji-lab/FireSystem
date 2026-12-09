@@ -121,6 +121,8 @@ public:
     QString issuedRecoveryError() const { return m_issuedRecoveryError; }
     QString lastError() const { return m_lastError; }
 
+    Q_INVOKABLE QVariantMap exampleSimulationJournal() const;
+    Q_INVOKABLE QVariantMap openSimulationJournal(const QUrl &url) const;
     Q_INVOKABLE bool pageAvailable(const QString &page) const;
     Q_INVOKABLE QString accessLanding() const;
     Q_INVOKABLE void navigateTo(const QString &page);

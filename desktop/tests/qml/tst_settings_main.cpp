@@ -1,3 +1,4 @@
+#include <QJsonArray>
 #include <QtQuickTest>
 #include <QQmlEngine>
 #include <QQmlContext>
@@ -45,6 +46,23 @@ public:
             m_dirs.push_back(std::make_unique<QTemporaryDir>());
         }
         return QUrl::fromLocalFile(m_dirs.back()->filePath(fileName)).toString();
+    }
+
+    Q_INVOKABLE QString newSimulationJournalFile()
+    {
+        const QUrl url(newTempFileUrl(QStringLiteral("offline.simlog.json")));
+        QJsonArray rows;
+        for (int n = 0; n < 13; ++n)
+            rows.append(QJsonObject{{"timeMs", n}, {"level", "info"}, {"source", "fixture"},
+                                    {"event", "sample"}, {"detail", "<b>raw</b>"}});
+        const QJsonObject content{{"format", "firesystem.simulation-journal"}, {"version", 1},
+                                  {"simulated", true}, {"records", rows}};
+        QFile out(url.toLocalFile());
+        if (!out.open(QIODevice::WriteOnly)) return {};
+        const QByteArray bytes = QJsonDocument(content).toJson();
+        if (out.write(bytes) != bytes.size()) return {};
+        out.close();
+        return url.toString();
     }
 
     Q_INVOKABLE QVariantMap readJsonFile(const QString &urlOrPath)

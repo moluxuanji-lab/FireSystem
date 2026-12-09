@@ -31,6 +31,25 @@ I18nCatalog::I18nCatalog(QObject *parent)
         });
     };
 
+    add("离线模拟日志", "Offline simulation journal", "Журнал автономной симуляции", "Offline-Simulationsprotokoll", "Journal de simulation hors ligne", "Registro de simulación sin conexión");
+    add("仅查看模拟记录，不连接设备。时间从本次模拟开始计算。", "Simulation records only. No device connection. Times are relative to the start of the simulation.", "Только записи симуляции, без подключения устройства. Время отсчитывается от начала симуляции.", "Nur Simulationseinträge, ohne Geräteverbindung. Zeitangaben gelten ab Simulationsbeginn.", "Simulation uniquement, sans connexion à un appareil. Les temps sont relatifs au début de la simulation.", "Solo registros simulados, sin conexión al equipo. Tiempo desde el inicio de la simulación.");
+    add("加载示例", "Load example", "Загрузить пример", "Beispiel laden", "Charger un exemple", "Cargar ejemplo");
+    add("打开日志文件", "Open journal file", "Открыть файл журнала", "Protokolldatei öffnen", "Ouvrir un fichier journal", "Abrir archivo de registro");
+    add("尚未载入日志", "No journal loaded", "Журнал не загружен", "Kein Protokoll geladen", "Aucun journal chargé", "Ningún registro cargado");
+    add("全部级别", "All levels", "Все уровни", "Alle Stufen", "Tous les niveaux", "Todos los niveles");
+    add("信息", "Info", "Информация", "Information", "Information", "Información");
+    add("警告", "Warning", "Предупреждение", "Warnung", "Avertissement", "Advertencia");
+    add("错误", "Error", "Ошибка", "Fehler", "Erreur", "Error");
+    add("记录", "Records", "Записи", "Einträge", "Entrées", "Entradas");
+    add("没有符合条件的记录", "No matching records", "Нет подходящих записей", "Keine passenden Einträge", "Aucune entrée correspondante", "No hay entradas coincidentes");
+    add("日志文件超过 256 KiB", "Journal exceeds 256 KiB", "Журнал превышает 256 КиБ", "Protokoll größer als 256 KiB", "Journal supérieur à 256 Kio", "El registro supera los 256 KiB");
+    add("不是受支持的离线模拟日志", "Unsupported simulation journal", "Неподдерживаемый журнал симуляции", "Nicht unterstütztes Simulationsprotokoll", "Journal de simulation non pris en charge", "Registro de simulación no compatible");
+    add("最多支持 256 条记录", "Up to 256 records supported", "Допускается до 256 записей", "Höchstens 256 Einträge", "256 entrées au maximum", "Máximo de 256 entradas");
+    add("日志记录无效", "Invalid record", "Недопустимая запись", "Ungültiger Eintrag", "Entrée non valide", "Entrada no válida");
+    add("上一页", "Previous page", "Предыдущая страница", "Vorherige Seite", "Page précédente", "Página anterior");
+    add("下一页", "Next page", "Следующая страница", "Nächste Seite", "Page suivante", "Página siguiente");
+    add("请先解锁工作台", "Unlock the workbench first", "Сначала разблокируйте рабочую станцию", "Zuerst Arbeitsplatz freischalten", "Déverrouillez d’abord l’espace de travail", "Desbloquee primero la estación de trabajo");
+
     // Shell, Navigation & Profile Control
     add("轨道消防上位机", "Rail fire protection console", "Пульт пожарной защиты поездов", "Bahnbrandschutz-Leitstand", "Console incendie ferroviaire", "Consola de incendios ferroviarios");
     add("设置", "Settings", "Настройки", "Einstellungen", "Paramètres", "Configuración");

@@ -50,3 +50,7 @@ add_test(NAME tst_settings_ui
 set_tests_properties(tst_settings_ui PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic"
 )
+
+add_executable(tst_simulation_journal tst_simulation_journal.cpp)
+target_link_libraries(tst_simulation_journal PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_simulation_journal COMMAND tst_simulation_journal -o -,txt)
