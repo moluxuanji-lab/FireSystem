@@ -79,6 +79,20 @@ WorkbenchPage {
             Text { text:page.t("工程名称");color:WorkbenchStyle.ink }
             FluTextBox { id:projectName;objectName:"offlineProjectName";Layout.fillWidth:true;maximumLength:64 }
         }
+        RowLayout {
+            property var entries:page.service?page.service.simulationTemplates():[]
+            id:templates
+            WorkbenchComboBox {id:catalog;objectName:"projectTemplate";model:templates.entries.map(e=>e.title);Layout.fillWidth:true}
+            WorkbenchButton {text:page.t("从模板建立离线工程");objectName:"applyTemplate"
+                onClicked:{
+                    if(catalog.currentIndex<0)return
+                    const loaded=page.service.readSimulationTemplate(templates.entries[catalog.currentIndex].id)
+                    if(!loaded.ok){page.setMessage(false,loaded.error);return}
+                    const a=page.service.activateOfflineProject(loaded.project);if(a.ok)page.fill(loaded.project)
+                    page.setMessage(a.ok,a.ok?"已应用到本地模拟工程":a.error)
+                }
+            }
+        }
         Flow {
             Layout.fillWidth:true; spacing:8
             WorkbenchButton { text:page.t("打开工程");onClicked:openDialog.open() }
@@ -106,7 +120,7 @@ WorkbenchPage {
         GridLayout {
             Layout.fillWidth:true;columns:2
             Text { text:"bit/s";color:WorkbenchStyle.ink }
-            WorkbenchComboBox { id:canRate;model:[125000,250000,500000,1000000] }
+            WorkbenchComboBox { id:canRate;objectName:"canBitrate";model:[125000,250000,500000,1000000] }
             Text { text:page.t("允许 ID");color:WorkbenchStyle.ink }
             FluTextBox { id:allowIds;objectName:"canAllowIds";Layout.fillWidth:true;placeholderText:"S:123, X:18FF0123";maximumLength:1024 }
         }
@@ -117,7 +131,7 @@ WorkbenchPage {
         GridLayout {
             Layout.fillWidth:true;columns:2
             Text { text:page.t("波特率");color:WorkbenchStyle.ink }
-            WorkbenchComboBox { id:baud;model:[1200,2400,4800,9600,19200,38400,57600,115200] }
+            WorkbenchComboBox { id:baud;objectName:"serialBaud";model:[1200,2400,4800,9600,19200,38400,57600,115200] }
             Text { text:page.t("数据位");color:WorkbenchStyle.ink }
             WorkbenchComboBox { id:bits;model:[7,8] }
             Text { text:page.t("校验");color:WorkbenchStyle.ink }

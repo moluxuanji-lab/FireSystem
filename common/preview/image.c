@@ -10,9 +10,42 @@ static uint32_t crc32(const uint8_t *p,size_t n){
 static uint32_t read32(const uint8_t *b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
 static void put32(uint8_t *b,uint32_t v){for(unsigned k=0;k<4;++k)b[k]=(uint8_t)(v>>(8*k));}
 static size_t wire_size(const fsp_program *p){return 16U+5U*p->inputs+4U*p->outputs+p->flags+7U*p->nodes+7U*p->actions;}
+static size_t sym_len(const char *s){
+    for(size_t i=0;i<=FSP_SYMBOL_LEN;++i)if(!s[i])return i;
+    return FSP_SYMBOL_LEN+1;
+}
+static bool ascii_alpha(char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z');}
+static bool symbol(const char *s){
+    size_t n=sym_len(s);if(!n||n>FSP_SYMBOL_LEN||!ascii_alpha(*s))return false;
+    for(size_t i=1;i<n;++i){char c=s[i];if(!ascii_alpha(c)&&!(c>='0'&&c<='9')&&c!='_'&&c!='.'&&c!='-')return false;}
+    return true;
+}
+static void add_sym(uint8_t *b,size_t *o,const char *s){
+    const size_t n=sym_len(s);b[(*o)++]=(uint8_t)n;memcpy(b+*o,s,n);*o+=n;
+}
+static bool take_sym(char *s,const uint8_t *b,size_t *o,size_t end){
+    if(*o>=end)return false;
+    const size_t n=b[(*o)++];if(n>FSP_SYMBOL_LEN||n>end-*o||memchr(b+*o,0,n))return false;
+    memcpy(s,b+*o,n);s[n]=0;*o+=n;return true;
+}
 static bool profile_ok(const fsp_profile *g){
     if(!g||!fsp_valid(&g->p)||g->scan_ms<1||g->scan_ms>1000)return false;
     for(unsigned i=0;i<g->p.inputs;++i)if(!g->ttl[i]||g->ttl[i]>FSP_MAX_DURATION_MS)return false;
+    for(unsigned i=0;i<g->p.inputs;++i){
+        if(!symbol(g->input_pin[i]))return false;
+        for(unsigned k=0;k<i;++k)if(!strcmp(g->input_pin[k],g->input_pin[i]))return false;
+    }
+    for(unsigned i=0;i<g->p.outputs;++i){
+        if(!symbol(g->output_pin[i]))return false;
+        for(unsigned k=0;k<i;++k)if(!strcmp(g->output_pin[k],g->output_pin[i]))return false;
+        for(unsigned k=0;k<g->p.inputs;++k)if(!strcmp(g->input_pin[k],g->output_pin[i]))return false;
+    }
+    for(unsigned i=0;i<g->p.actions;++i){
+        const unsigned op=g->p.act[i].op;const char *s=g->annotation[i];
+        if(op==FSP_ALARM||op==FSP_CUSTOM_LOG){
+            if(!symbol(s)||(op==FSP_CUSTOM_LOG?(strncmp(s,"USER.",5)||!s[5]):!strncmp(s,"USER.",5)))return false;
+        }else if(*s)return false;
+    }
     for(unsigned i=0;i<g->p.nodes;++i){
         const fsp_node *n=&g->p.expr[i];
         if((n->op==FSP_GE||n->op==FSP_EQ) && (n->argument < -1000000||n->argument>1000000||
@@ -22,8 +55,12 @@ static bool profile_ok(const fsp_profile *g){
 }
 size_t fsp_encode(const fsp_profile *g,uint8_t *b,size_t cap) {
     if(!b||!profile_ok(g))return 0;
-    const fsp_program *p=&g->p;const size_t n=wire_size(p);if(n>cap)return 0;
-    memcpy(b,"FSG1",4);b[4]=1;b[5]=(uint8_t)g->scan_ms;b[6]=(uint8_t)(g->scan_ms>>8);
+    const fsp_program *p=&g->p;size_t n=wire_size(p);
+    for(unsigned i=0;i<p->inputs;++i)n+=sym_len(g->input_pin[i])+1;
+    for(unsigned i=0;i<p->outputs;++i)n+=sym_len(g->output_pin[i])+1;
+    for(unsigned i=0;i<p->actions;++i)n+=sym_len(g->annotation[i])+1;
+    if(n>cap||n>FSP_IMAGE_LIMIT)return 0;
+    memcpy(b,"FSG1",4);b[4]=2;b[5]=(uint8_t)g->scan_ms;b[6]=(uint8_t)(g->scan_ms>>8);
     b[7]=p->inputs;b[8]=p->outputs;b[9]=p->flags;b[10]=p->nodes;b[11]=p->actions;
     size_t off=12;
     for(unsigned i=0;i<p->inputs;++i){b[off++]=g->binary[i];put32(b+off,g->ttl[i]);off+=4;}
@@ -31,16 +68,19 @@ size_t fsp_encode(const fsp_profile *g,uint8_t *b,size_t cap) {
     for(unsigned i=0;i<p->flags;++i)b[off++]=p->initial_flags[i];
     for(unsigned i=0;i<p->nodes;++i){const fsp_node *x=&p->expr[i];b[off++]=x->op;b[off++]=x->a;b[off++]=x->b;put32(b+off,(uint32_t)x->argument);off+=4;}
     for(unsigned i=0;i<p->actions;++i){const fsp_action *x=&p->act[i];b[off++]=x->op;b[off++]=x->when;b[off++]=x->target;put32(b+off,x->duration_ms);off+=4;}
+    for(unsigned i=0;i<p->inputs;++i)add_sym(b,&off,g->input_pin[i]);
+    for(unsigned i=0;i<p->outputs;++i)add_sym(b,&off,g->output_pin[i]);
+    for(unsigned i=0;i<p->actions;++i)add_sym(b,&off,g->annotation[i]);
     put32(b+off,crc32(b,off));return n;
 }
 bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
-    if(!g||!b||size<16||size>FSP_IMAGE_LIMIT||memcmp(b,"FSG1",4)||b[4]!=1||
+    if(!g||!b||size<16||size>FSP_IMAGE_LIMIT||memcmp(b,"FSG1",4)||b[4]!=2||
        crc32(b,size-4)!=read32(b+size-4))return false;
     memset(g,0,sizeof *g);fsp_program *p=&g->p;
     g->scan_ms=(uint16_t)((uint16_t)b[5]|(uint16_t)b[6]<<8);
     p->inputs=b[7];p->outputs=b[8];p->flags=b[9];p->nodes=b[10];p->actions=b[11];
     if(p->inputs>FSP_INPUTS||p->outputs>FSP_OUTPUTS||p->flags>FSP_FLAGS||p->nodes>FSP_NODES||
-       p->actions>FSP_ACTIONS||wire_size(p)!=size)return false;
+       p->actions>FSP_ACTIONS||wire_size(p)>size)return false;
     size_t off=12;
     for(unsigned i=0;i<p->inputs;++i){if(b[off]>1)return false;g->binary[i]=b[off++]!=0;g->ttl[i]=read32(b+off);off+=4;}
     for(unsigned i=0;i<p->outputs;++i){p->max_pulse_ms[i]=read32(b+off);off+=4;}
@@ -48,10 +88,19 @@ bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
     for(unsigned i=0;i<p->nodes;++i){fsp_node *x=&p->expr[i];x->op=b[off++];x->a=b[off++];x->b=b[off++];
         uint32_t v=read32(b+off);x->argument=v<=INT32_MAX?(int32_t)v:-1-(int32_t)(UINT32_MAX-v);off+=4;}
     for(unsigned i=0;i<p->actions;++i){fsp_action *x=&p->act[i];x->op=b[off++];x->when=b[off++];x->target=b[off++];x->duration_ms=read32(b+off);off+=4;}
-    return profile_ok(g);
+    const size_t end=size-4;
+    for(unsigned i=0;i<p->inputs;++i)if(!take_sym(g->input_pin[i],b,&off,end))return false;
+    for(unsigned i=0;i<p->outputs;++i)if(!take_sym(g->output_pin[i],b,&off,end))return false;
+    for(unsigned i=0;i<p->actions;++i)if(!take_sym(g->annotation[i],b,&off,end))return false;
+    return off==end&&profile_ok(g);
 }
 void fsd_init(fsd_device *d){if(d) memset(d,0,sizeof *d);}
 const fsp_profile *fsd_active(const fsd_device *d){return d&&d->loaded?&d->bank[d->slot]:0;}
+int fsd_find_input(const fsd_device *d,const char *physical){
+    const fsp_profile *g=fsd_active(d);if(!g||!physical)return -1;
+    for(unsigned i=0;i<g->p.inputs;++i)if(!strcmp(g->input_pin[i],physical))return (int)i;
+    return -1;
+}
 fsd_result fsd_install(fsd_device *d,const uint8_t *b,size_t n){
     if(!d)return FSD_BAD_IMAGE;
     if(d->loaded){for(unsigned i=0;i<FSP_OUTPUTS;++i)if(d->state.outputs[i])return FSD_BUSY;}

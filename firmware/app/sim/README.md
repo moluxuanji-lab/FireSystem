@@ -14,12 +14,12 @@ The desktop CLI reads one UTF-8 graph JSON on stdin and writes one hex-encoded
 simulation image on stdout: `FireSystem --compile-simulation`. The same Qt
 compiler is shared by preview and this command. `FSG1` contains a little-endian
 scan interval, counts, quality/TTL inputs, bounded outputs, flags, DAG and
-actions, followed by CRC-32. Symbols and annotations resolve by index in the
-desktop project; CRC detects accidental truncation, not authenticity.
+actions, followed by CRC-32. Revision 2 of this image includes bounded physical I/O names and structured
+alarm/log codes; the native controller resolves names itself; CRC detects accidental truncation, not authenticity.
 An invalid, truncated or busy RAM install preserves the old running generation.
 This is not reflash, nonvolatile persistence, or a physical comms test.
 
-Protocol: `id`, `install HEX`, `sample INDEX SIGNED-VALUE`, `offline INDEX`,
+Protocol: `id`, `install HEX`, `sample PHYSICAL-NAME-OR-INDEX SIGNED-VALUE`, `offline PHYSICAL-NAME-OR-INDEX`,
 `tick MILLISECONDS`, `status`, `end`. First tick is 0; subsequent ticks must
 advance by exactly the configured interval. Repeated samples within one scan
 and out-of-range input indexes are rejected. No arbitrary shell commands.

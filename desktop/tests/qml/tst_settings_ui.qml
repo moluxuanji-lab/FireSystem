@@ -408,4 +408,71 @@ TestCase {
         tryCompare(svc, "templateReviewStatus", "已复核")
         tryCompare(reviewBtn, "disabled", true)
     }
+    function test_build_two_graphs_from_empty_controls() {
+        const svc=SettingsTestFactory.createService()
+        const win=createTemporaryObject(mainComp,root,{service:svc});verify(win!==null)
+        activateLicenseViaUi(win)
+        const loader=findChild(win.contentItem,"pageLoader")
+        function control(page,key){const x=findChild(page,key);verify(x!==null,key);return x}
+        function setOption(control,val) {
+            const i=control.model.indexOf(val);verify(i>=0,"missing option "+val+" in "+JSON.stringify(control.model))
+            control.currentIndex=i
+        }
+        const catalog=svc.simulationTemplates();compare(catalog.length,2)
+        let exports=[]
+        for(const template of catalog){
+            const expected=svc.readSimulationTemplate(template.id).project, g=expected.workflow
+            svc.navigateTo("graph-designer");tryCompare(loader.item,"objectName","graphDesignerPage")
+            const p=loader.item;control(p,"graphBlank").clicked()
+            for(const cat of ["inputs","outputs","flags","nodes","actions"]){
+                setOption(control(p,"graphCategory"),cat)
+                for(const row of g[cat]){
+                    const op=row.op||row.kind||(cat==="flags"?String(row.initial):"pulse-limit")
+                    setOption(control(p,"graphOperation"),op)
+                    control(p,"graphId").text=row.id
+                    if(row.physical)control(p,"graphPhysical").text=row.physical
+                    const num=row.ttlMs ?? row.maxPulseMs ?? row.ms ?? row.value
+                    if(num!==undefined)control(p,"graphNumber").value=num
+                    let a=row.when||row.a||row.input||row.ref,b=row.b||row.output||row.flag
+                    if(a)setOption(control(p,"graphArg1"),a)
+                    if(b)setOption(control(p,"graphArg2"),b)
+                    if(row.code)control(p,"graphAnnotation").text=row.code
+                    control(p,"graphAdd").clicked()
+                    verify(!p.invalid,cat+" / "+row.id+" "+p.notice)
+                }
+            }
+            verify(p.applyGraph(),p.notice)
+            const evidence=SettingsTestFactory.evidenceDir()
+            if(evidence){
+                win.width=1280;win.height=780;waitForRendering(win.contentItem)
+                const shot=grabImage(win.contentItem);shot.save(evidence+"/"+template.id+"-1280x780.png")
+            }
+            compare(svc.activeOfflineProject.workflow.nodes.length,g.nodes.length)
+            compare(svc.activeOfflineProject.workflow.actions.length,g.actions.length)
+            // Edit project identity, networking and serial settings using actual form controls.
+            svc.navigateTo("config"); const form=loader.item
+            control(form,"offlineProjectId").text=expected.projectId
+            control(form,"offlineProjectName").text=expected.name
+            control(form,"ethernetMode").currentIndex=expected.ethernet.mode==="dhcp"?0:1
+            if(expected.ethernet.mode==="static"){
+                control(form,"staticIp").text=expected.ethernet.address;control(form,"staticMask").text=expected.ethernet.mask;control(form,"staticGateway").text=expected.ethernet.gateway
+            }
+            setOption(control(form,"canBitrate"),expected.can.bitrate)
+            control(form,"canAllowIds").text=expected.can.allow.map(f=>(f.extended?"X:":"S:")+f.id.toString(16)).join(",")
+            setOption(control(form,"serialBaud"),expected.rs485.baud)
+            verify(form.applyForm())
+            const file=SettingsTestFactory.newTempFileUrl(template.id+".json")
+            verify(svc.exportOfflineProject(file,form.readForm()).ok);exports.push(file)
+            const archive=SettingsTestFactory.readJsonFile(file)
+            // QtQuickTest recursively compares maps independent of JSON property order.
+            compare(archive,expected,template.id+" differs from GUI-built profile")
+        }
+        const reopened=SettingsTestFactory.createService(), win2=createTemporaryObject(mainComp,root,{service:reopened});activateLicenseViaUi(win2)
+        const loader2=findChild(win2.contentItem,"pageLoader")
+        for(const i of [0,1,0]){
+            reopened.navigateTo("config");verify(loader2.item.readFile(exports[i]));compare(reopened.activeOfflineProject.projectId,svc.readSimulationTemplate(catalog[i].id).project.projectId)
+            reopened.navigateTo("workflow");tryCompare(loader2.item,"objectName","graphDesignerPage")
+            verify(loader2.item.graph.nodes.length>4)
+        }
+    }
 }

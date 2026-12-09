@@ -1,0 +1,985 @@
+{
+  "format": "firesystem.offline-project",
+  "version": 1,
+  "projectId": "reference-wt-sim",
+  "name": "宽温 · 离线参考",
+  "workflow": {
+    "format": "firesystem.scan-graph",
+    "version": 1,
+    "scanMs": 100,
+    "inputs": [
+      {
+        "id": "temp",
+        "physical": "AI3",
+        "kind": "analog",
+        "ttlMs": 15000
+      },
+      {
+        "id": "bms",
+        "physical": "CAN.BMS",
+        "kind": "analog",
+        "ttlMs": 15000
+      },
+      {
+        "id": "lowA",
+        "physical": "DI1",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "lowB",
+        "physical": "DI2",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "actA",
+        "physical": "DI3",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "actB",
+        "physical": "DI4",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "faultA",
+        "physical": "DI5",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "faultB",
+        "physical": "DI6",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "borrow",
+        "physical": "DI7",
+        "kind": "digital",
+        "ttlMs": 180000
+      },
+      {
+        "id": "manual",
+        "physical": "DI8",
+        "kind": "digital",
+        "ttlMs": 180000
+      }
+    ],
+    "outputs": [
+      {
+        "id": "primary",
+        "physical": "DO1",
+        "maxPulseMs": 30000
+      },
+      {
+        "id": "secondary",
+        "physical": "DO2",
+        "maxPulseMs": 30000
+      },
+      {
+        "id": "route",
+        "physical": "DO3",
+        "maxPulseMs": 31000
+      },
+      {
+        "id": "helpRequest",
+        "physical": "DO4",
+        "maxPulseMs": 1000
+      }
+    ],
+    "flags": [
+      {
+        "id": "usedA",
+        "initial": false
+      },
+      {
+        "id": "usedB",
+        "initial": false
+      },
+      {
+        "id": "resultA",
+        "initial": false
+      },
+      {
+        "id": "resultB",
+        "initial": false
+      },
+      {
+        "id": "peerActive",
+        "initial": false
+      },
+      {
+        "id": "helpRequested",
+        "initial": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "usedAState",
+        "op": "flag",
+        "ref": "usedA"
+      },
+      {
+        "id": "usedBState",
+        "op": "flag",
+        "ref": "usedB"
+      },
+      {
+        "id": "resultAState",
+        "op": "flag",
+        "ref": "resultA"
+      },
+      {
+        "id": "resultBState",
+        "op": "flag",
+        "ref": "resultB"
+      },
+      {
+        "id": "peerActiveState",
+        "op": "flag",
+        "ref": "peerActive"
+      },
+      {
+        "id": "helpRequestedState",
+        "op": "flag",
+        "ref": "helpRequested"
+      },
+      {
+        "id": "unusedA",
+        "op": "not",
+        "a": "usedAState"
+      },
+      {
+        "id": "unusedB",
+        "op": "not",
+        "a": "usedBState"
+      },
+      {
+        "id": "neitherUsed",
+        "op": "and",
+        "a": "unusedA",
+        "b": "unusedB"
+      },
+      {
+        "id": "lowPressureA",
+        "op": "eq",
+        "input": "lowA",
+        "value": 1
+      },
+      {
+        "id": "lowPressureB",
+        "op": "eq",
+        "input": "lowB",
+        "value": 1
+      },
+      {
+        "id": "pressureOkA",
+        "op": "eq",
+        "input": "lowA",
+        "value": 0
+      },
+      {
+        "id": "pressureOkB",
+        "op": "eq",
+        "input": "lowB",
+        "value": 0
+      },
+      {
+        "id": "noFaultA",
+        "op": "eq",
+        "input": "faultA",
+        "value": 0
+      },
+      {
+        "id": "readyA",
+        "op": "and",
+        "a": "pressureOkA",
+        "b": "noFaultA"
+      },
+      {
+        "id": "noFaultB",
+        "op": "eq",
+        "input": "faultB",
+        "value": 0
+      },
+      {
+        "id": "readyB",
+        "op": "and",
+        "a": "pressureOkB",
+        "b": "noFaultB"
+      },
+      {
+        "id": "tempValid",
+        "op": "valid",
+        "input": "temp"
+      },
+      {
+        "id": "bmsValid",
+        "op": "valid",
+        "input": "bms"
+      },
+      {
+        "id": "anyValid",
+        "op": "or",
+        "a": "tempValid",
+        "b": "bmsValid"
+      },
+      {
+        "id": "temp80",
+        "op": "ge",
+        "input": "temp",
+        "value": 80
+      },
+      {
+        "id": "validTemp80",
+        "op": "and",
+        "a": "tempValid",
+        "b": "temp80"
+      },
+      {
+        "id": "bms80",
+        "op": "ge",
+        "input": "bms",
+        "value": 80
+      },
+      {
+        "id": "validBms80",
+        "op": "and",
+        "a": "bmsValid",
+        "b": "bms80"
+      },
+      {
+        "id": "above80",
+        "op": "or",
+        "a": "validTemp80",
+        "b": "validBms80"
+      },
+      {
+        "id": "temp120",
+        "op": "ge",
+        "input": "temp",
+        "value": 120
+      },
+      {
+        "id": "validTemp120",
+        "op": "and",
+        "a": "tempValid",
+        "b": "temp120"
+      },
+      {
+        "id": "bms120",
+        "op": "ge",
+        "input": "bms",
+        "value": 120
+      },
+      {
+        "id": "validBms120",
+        "op": "and",
+        "a": "bmsValid",
+        "b": "bms120"
+      },
+      {
+        "id": "above120",
+        "op": "or",
+        "a": "validTemp120",
+        "b": "validBms120"
+      },
+      {
+        "id": "local10s",
+        "op": "held",
+        "a": "above80",
+        "ms": 10000
+      },
+      {
+        "id": "peerRequest",
+        "op": "eq",
+        "input": "borrow",
+        "value": 1
+      },
+      {
+        "id": "noPeerRequest",
+        "op": "eq",
+        "input": "borrow",
+        "value": 0
+      },
+      {
+        "id": "manualButton",
+        "op": "eq",
+        "input": "manual",
+        "value": 1
+      },
+      {
+        "id": "localDemand",
+        "op": "or",
+        "a": "local10s",
+        "b": "manualButton"
+      },
+      {
+        "id": "localIdle0",
+        "op": "and",
+        "a": "neitherUsed",
+        "b": "noPeerRequest"
+      },
+      {
+        "id": "localIdle",
+        "op": "and",
+        "a": "localIdle0",
+        "b": "localDemand"
+      },
+      {
+        "id": "startA",
+        "op": "and",
+        "a": "localIdle",
+        "b": "readyA"
+      },
+      {
+        "id": "notReadyA",
+        "op": "not",
+        "a": "readyA"
+      },
+      {
+        "id": "alternateB0",
+        "op": "and",
+        "a": "localIdle",
+        "b": "notReadyA"
+      },
+      {
+        "id": "alternateB",
+        "op": "and",
+        "a": "alternateB0",
+        "b": "readyB"
+      },
+      {
+        "id": "manualStart",
+        "op": "and",
+        "a": "localIdle",
+        "b": "manualButton"
+      },
+      {
+        "id": "outputA",
+        "op": "output",
+        "ref": "primary"
+      },
+      {
+        "id": "outputB",
+        "op": "output",
+        "ref": "secondary"
+      },
+      {
+        "id": "feedbackDelayA",
+        "op": "outputAge",
+        "ref": "primary",
+        "ms": 10000
+      },
+      {
+        "id": "feedbackDelayB",
+        "op": "outputAge",
+        "ref": "secondary",
+        "ms": 10000
+      },
+      {
+        "id": "localMode",
+        "op": "not",
+        "a": "peerActiveState"
+      },
+      {
+        "id": "normalA0",
+        "op": "and",
+        "a": "feedbackDelayA",
+        "b": "lowPressureA"
+      },
+      {
+        "id": "normalA",
+        "op": "and",
+        "a": "normalA0",
+        "b": "localMode"
+      },
+      {
+        "id": "normalB0",
+        "op": "and",
+        "a": "feedbackDelayB",
+        "b": "lowPressureB"
+      },
+      {
+        "id": "normalB",
+        "op": "and",
+        "a": "normalB0",
+        "b": "localMode"
+      },
+      {
+        "id": "failureA0",
+        "op": "and",
+        "a": "feedbackDelayA",
+        "b": "pressureOkA"
+      },
+      {
+        "id": "failureA",
+        "op": "and",
+        "a": "failureA0",
+        "b": "localMode"
+      },
+      {
+        "id": "failureB0",
+        "op": "and",
+        "a": "feedbackDelayB",
+        "b": "pressureOkB"
+      },
+      {
+        "id": "failureB",
+        "op": "and",
+        "a": "failureB0",
+        "b": "localMode"
+      },
+      {
+        "id": "noActA",
+        "op": "eq",
+        "input": "actA",
+        "value": 0
+      },
+      {
+        "id": "actMissingA",
+        "op": "and",
+        "a": "normalA",
+        "b": "noActA"
+      },
+      {
+        "id": "noActB",
+        "op": "eq",
+        "input": "actB",
+        "value": 0
+      },
+      {
+        "id": "actMissingB",
+        "op": "and",
+        "a": "normalB",
+        "b": "noActB"
+      },
+      {
+        "id": "anyUsed",
+        "op": "or",
+        "a": "usedAState",
+        "b": "usedBState"
+      },
+      {
+        "id": "bothUsed",
+        "op": "and",
+        "a": "usedAState",
+        "b": "usedBState"
+      },
+      {
+        "id": "notBoth",
+        "op": "not",
+        "a": "bothUsed"
+      },
+      {
+        "id": "highAfterFirst0",
+        "op": "and",
+        "a": "anyUsed",
+        "b": "notBoth"
+      },
+      {
+        "id": "highAfterFirst1",
+        "op": "and",
+        "a": "highAfterFirst0",
+        "b": "above120"
+      },
+      {
+        "id": "highAfterFirst",
+        "op": "and",
+        "a": "highAfterFirst1",
+        "b": "localMode"
+      },
+      {
+        "id": "highOne10s",
+        "op": "held",
+        "a": "highAfterFirst",
+        "ms": 10000
+      },
+      {
+        "id": "highAfterBoth0",
+        "op": "and",
+        "a": "bothUsed",
+        "b": "above120"
+      },
+      {
+        "id": "highAfterBoth",
+        "op": "and",
+        "a": "highAfterBoth0",
+        "b": "localMode"
+      },
+      {
+        "id": "highBoth10s",
+        "op": "held",
+        "a": "highAfterBoth",
+        "ms": 10000
+      },
+      {
+        "id": "needB",
+        "op": "or",
+        "a": "failureA",
+        "b": "highOne10s"
+      },
+      {
+        "id": "needA",
+        "op": "or",
+        "a": "failureB",
+        "b": "highOne10s"
+      },
+      {
+        "id": "secondB0",
+        "op": "and",
+        "a": "usedAState",
+        "b": "unusedB"
+      },
+      {
+        "id": "secondB1",
+        "op": "and",
+        "a": "secondB0",
+        "b": "readyB"
+      },
+      {
+        "id": "secondB",
+        "op": "and",
+        "a": "secondB1",
+        "b": "needB"
+      },
+      {
+        "id": "secondA0",
+        "op": "and",
+        "a": "usedBState",
+        "b": "unusedA"
+      },
+      {
+        "id": "secondA1",
+        "op": "and",
+        "a": "secondA0",
+        "b": "readyA"
+      },
+      {
+        "id": "secondA",
+        "op": "and",
+        "a": "secondA1",
+        "b": "needA"
+      },
+      {
+        "id": "openLocalA",
+        "op": "or",
+        "a": "startA",
+        "b": "secondA"
+      },
+      {
+        "id": "openLocalB",
+        "op": "or",
+        "a": "alternateB",
+        "b": "secondB"
+      },
+      {
+        "id": "notPeer",
+        "op": "not",
+        "a": "peerActiveState"
+      },
+      {
+        "id": "acceptPeer0",
+        "op": "and",
+        "a": "peerRequest",
+        "b": "neitherUsed"
+      },
+      {
+        "id": "acceptPeer1",
+        "op": "and",
+        "a": "acceptPeer0",
+        "b": "pressureOkA"
+      },
+      {
+        "id": "acceptPeer2",
+        "op": "and",
+        "a": "acceptPeer1",
+        "b": "pressureOkB"
+      },
+      {
+        "id": "acceptPeer",
+        "op": "and",
+        "a": "acceptPeer2",
+        "b": "notPeer"
+      },
+      {
+        "id": "someLow",
+        "op": "or",
+        "a": "lowPressureA",
+        "b": "lowPressureB"
+      },
+      {
+        "id": "rejectPeer0",
+        "op": "and",
+        "a": "peerRequest",
+        "b": "neitherUsed"
+      },
+      {
+        "id": "rejectPeer",
+        "op": "and",
+        "a": "rejectPeer0",
+        "b": "someLow"
+      },
+      {
+        "id": "routeReady",
+        "op": "outputAge",
+        "ref": "route",
+        "ms": 1000
+      },
+      {
+        "id": "routeConfirmed0",
+        "op": "and",
+        "a": "peerActiveState",
+        "b": "peerRequest"
+      },
+      {
+        "id": "routeConfirmed1",
+        "op": "and",
+        "a": "routeConfirmed0",
+        "b": "routeReady"
+      },
+      {
+        "id": "routeConfirmed2",
+        "op": "and",
+        "a": "routeConfirmed1",
+        "b": "neitherUsed"
+      },
+      {
+        "id": "routeConfirmed3",
+        "op": "and",
+        "a": "routeConfirmed2",
+        "b": "pressureOkA"
+      },
+      {
+        "id": "routeConfirmed",
+        "op": "and",
+        "a": "routeConfirmed3",
+        "b": "pressureOkB"
+      },
+      {
+        "id": "withdrawn",
+        "op": "and",
+        "a": "peerActiveState",
+        "b": "noPeerRequest"
+      },
+      {
+        "id": "sendA",
+        "op": "or",
+        "a": "openLocalA",
+        "b": "routeConfirmed"
+      },
+      {
+        "id": "sendB",
+        "op": "or",
+        "a": "openLocalB",
+        "b": "routeConfirmed"
+      },
+      {
+        "id": "aUnavailable",
+        "op": "not",
+        "a": "readyA"
+      },
+      {
+        "id": "bUnavailable",
+        "op": "not",
+        "a": "readyB"
+      },
+      {
+        "id": "noAvailable0",
+        "op": "and",
+        "a": "localIdle",
+        "b": "aUnavailable"
+      },
+      {
+        "id": "noAvailable",
+        "op": "and",
+        "a": "noAvailable0",
+        "b": "bUnavailable"
+      },
+      {
+        "id": "noOrDual",
+        "op": "or",
+        "a": "noAvailable",
+        "b": "highBoth10s"
+      },
+      {
+        "id": "notHelped",
+        "op": "not",
+        "a": "helpRequestedState"
+      },
+      {
+        "id": "needHelp",
+        "op": "and",
+        "a": "noOrDual",
+        "b": "notHelped"
+      },
+      {
+        "id": "notWarm",
+        "op": "not",
+        "a": "above80"
+      },
+      {
+        "id": "below80",
+        "op": "and",
+        "a": "anyValid",
+        "b": "notWarm"
+      },
+      {
+        "id": "anySuccess",
+        "op": "or",
+        "a": "resultAState",
+        "b": "resultBState"
+      },
+      {
+        "id": "someOpen",
+        "op": "or",
+        "a": "outputA",
+        "b": "outputB"
+      },
+      {
+        "id": "valvesOff",
+        "op": "not",
+        "a": "someOpen"
+      },
+      {
+        "id": "complete0",
+        "op": "and",
+        "a": "localMode",
+        "b": "anySuccess"
+      },
+      {
+        "id": "complete1",
+        "op": "and",
+        "a": "complete0",
+        "b": "below80"
+      },
+      {
+        "id": "complete",
+        "op": "and",
+        "a": "complete1",
+        "b": "valvesOff"
+      },
+      {
+        "id": "pendingCancel",
+        "op": "and",
+        "a": "withdrawn",
+        "b": "neitherUsed"
+      }
+    ],
+    "actions": [
+      {
+        "id": "alarmLOCAL.ALARM",
+        "when": "localIdle",
+        "op": "alarm",
+        "code": "LOCAL.ALARM"
+      },
+      {
+        "id": "alarmMANUAL.ALARM",
+        "when": "manualStart",
+        "op": "alarm",
+        "code": "MANUAL.ALARM"
+      },
+      {
+        "id": "setresultA.normalA",
+        "when": "normalA",
+        "op": "set",
+        "flag": "resultA"
+      },
+      {
+        "id": "setresultB.normalB",
+        "when": "normalB",
+        "op": "set",
+        "flag": "resultB"
+      },
+      {
+        "id": "recordPRESSURE_DROP_A",
+        "when": "normalA",
+        "op": "log",
+        "code": "USER.PRESSURE_DROP_A"
+      },
+      {
+        "id": "recordPRESSURE_DROP_B",
+        "when": "normalB",
+        "op": "log",
+        "code": "USER.PRESSURE_DROP_B"
+      },
+      {
+        "id": "alarmDISCHARGE.FAIL.A",
+        "when": "failureA",
+        "op": "alarm",
+        "code": "DISCHARGE.FAIL.A"
+      },
+      {
+        "id": "alarmDISCHARGE.FAIL.B",
+        "when": "failureB",
+        "op": "alarm",
+        "code": "DISCHARGE.FAIL.B"
+      },
+      {
+        "id": "alarmVALVE.FEEDBACK.A",
+        "when": "actMissingA",
+        "op": "alarm",
+        "code": "VALVE.FEEDBACK.A"
+      },
+      {
+        "id": "alarmVALVE.FEEDBACK.B",
+        "when": "actMissingB",
+        "op": "alarm",
+        "code": "VALVE.FEEDBACK.B"
+      },
+      {
+        "id": "recordPRIMARY_SELECTED",
+        "when": "startA",
+        "op": "log",
+        "code": "USER.PRIMARY_SELECTED"
+      },
+      {
+        "id": "recordALTERNATE_SELECTED",
+        "when": "alternateB",
+        "op": "log",
+        "code": "USER.ALTERNATE_SELECTED"
+      },
+      {
+        "id": "alarmESCALATION.CONFIRMED",
+        "when": "highOne10s",
+        "op": "alarm",
+        "code": "ESCALATION.CONFIRMED"
+      },
+      {
+        "id": "recordBORROW_REQUESTED",
+        "when": "peerRequest",
+        "op": "log",
+        "code": "USER.BORROW_REQUESTED"
+      },
+      {
+        "id": "recordBORROW_ACCEPTED",
+        "when": "acceptPeer",
+        "op": "log",
+        "code": "USER.BORROW_ACCEPTED"
+      },
+      {
+        "id": "recordBORROW_REJECTED",
+        "when": "rejectPeer",
+        "op": "log",
+        "code": "USER.BORROW_REJECTED"
+      },
+      {
+        "id": "setpeerActive.acceptPeer",
+        "when": "acceptPeer",
+        "op": "set",
+        "flag": "peerActive"
+      },
+      {
+        "id": "pulseroute.acceptPeer",
+        "when": "acceptPeer",
+        "op": "pulse",
+        "output": "route",
+        "ms": 31000
+      },
+      {
+        "id": "recordBORROW_ROUTED",
+        "when": "routeConfirmed",
+        "op": "log",
+        "code": "USER.BORROW_ROUTED"
+      },
+      {
+        "id": "recordBORROW_WITHDRAWN",
+        "when": "withdrawn",
+        "op": "log",
+        "code": "USER.BORROW_WITHDRAWN"
+      },
+      {
+        "id": "setusedA.sendA",
+        "when": "sendA",
+        "op": "set",
+        "flag": "usedA"
+      },
+      {
+        "id": "pulseprimary.sendA",
+        "when": "sendA",
+        "op": "pulse",
+        "output": "primary",
+        "ms": 30000
+      },
+      {
+        "id": "setusedB.sendB",
+        "when": "sendB",
+        "op": "set",
+        "flag": "usedB"
+      },
+      {
+        "id": "pulsesecondary.sendB",
+        "when": "sendB",
+        "op": "pulse",
+        "output": "secondary",
+        "ms": 30000
+      },
+      {
+        "id": "sethelpRequested.needHelp",
+        "when": "needHelp",
+        "op": "set",
+        "flag": "helpRequested"
+      },
+      {
+        "id": "pulsehelpRequest.needHelp",
+        "when": "needHelp",
+        "op": "pulse",
+        "output": "helpRequest",
+        "ms": 1000
+      },
+      {
+        "id": "alarmASSISTANCE.REQUEST",
+        "when": "needHelp",
+        "op": "alarm",
+        "code": "ASSISTANCE.REQUEST"
+      },
+      {
+        "id": "recordTEMPERATURE_BELOW_LIMIT",
+        "when": "complete",
+        "op": "log",
+        "code": "USER.TEMPERATURE_BELOW_LIMIT"
+      },
+      {
+        "id": "closeRouteOnCancel",
+        "op": "stop",
+        "when": "pendingCancel",
+        "output": "route"
+      },
+      {
+        "id": "leaveUnusedSupport",
+        "op": "clear",
+        "when": "pendingCancel",
+        "flag": "peerActive"
+      }
+    ]
+  },
+  "ethernet": {
+    "mode": "static",
+    "address": "192.168.25.30",
+    "mask": "255.255.255.0",
+    "gateway": "192.168.25.1"
+  },
+  "can": {
+    "bitrate": 250000,
+    "allow": [
+      {
+        "extended": false,
+        "id": 801
+      },
+      {
+        "extended": true,
+        "id": 419386085
+      }
+    ]
+  },
+  "rs485": {
+    "baud": 9600,
+    "dataBits": 8,
+    "parity": "none",
+    "stopBits": 1
+  }
+}

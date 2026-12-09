@@ -2,6 +2,7 @@
 #include "SimulationJournal.h"
 #include "WorkflowPreview.h"
 #include "OfflineProject.h"
+#include "GraphPreview.h"
 
 #include <QJsonArray>
 
@@ -54,6 +55,7 @@ constexpr PageEntry pages[] = {
     {"config", "参数配置", "sliders", "engineering"},
     {"protocol", "协议设计", "network", "engineering"},
     {"workflow", "流程设计", "flow", "engineering"},
+    {"graph-designer","可编程流程图","flow","engineering"},
     {"maintenance", "维护工具", "settings", ""},
     {"controls", "控制与气瓶", "bottle", "maintenance"},
     {"upgrade", "固件升级", "up", "maintenance"},
@@ -285,6 +287,34 @@ QVariantMap SettingsService::exportOfflineProject(const QUrl &url, const QVarian
     return {{"ok",true}};
 }
 
+QVariantList SettingsService::simulationTemplates() const
+{
+    if(!pageAvailable(QStringLiteral("config")))return {};
+    QFile file(":/qt/qml/FireSystem/UI/examples/projects/catalog.json");
+    if(!file.open(QIODevice::ReadOnly))return {};
+    return QJsonDocument::fromJson(file.read(32768)).array().toVariantList();
+}
+QVariantMap SettingsService::readSimulationTemplate(const QString &id) const
+{
+    bool allowed=false;for(const auto &item:simulationTemplates())if(item.toMap().value("id").toString()==id)allowed=true;
+    if(!allowed)return {{"ok",false},{"error",QStringLiteral("未知的离线模板")}};
+    QFile file(":/qt/qml/FireSystem/UI/examples/projects/"+id+".json");
+    if(!file.open(QIODevice::ReadOnly))return {{"ok",false},{"error",QStringLiteral("无法读取离线模板")}};
+    const auto p=QJsonDocument::fromJson(file.read(kMaxJsonImportBytes)).object();
+    const auto reason=OfflineProject::error(p);
+    if(!reason.isEmpty())return {{"ok",false},{"error",reason}};
+    return {{"ok",true},{"project",p.toVariantMap()}};
+}
+QVariantMap SettingsService::simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const
+{
+    if(!pageAvailable(QStringLiteral("workflow")))return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    return GraphPreview::replay(QJsonObject::fromVariantMap(graph),QJsonArray::fromVariantList(samples),endMs).toVariantMap();
+}
+QVariantMap SettingsService::graphValidation(const QVariantMap &graph) const
+{
+    if(!pageAvailable(QStringLiteral("workflow")))return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    const auto at=GraphPreview::error(QJsonObject::fromVariantMap(graph));return {{"ok",at.isEmpty()},{"location",at}};
+}
 QVariantMap SettingsService::simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const
 {
     if (!pageAvailable(QStringLiteral("workflow")))

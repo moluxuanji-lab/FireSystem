@@ -1,0 +1,230 @@
+{
+  "format": "firesystem.offline-project",
+  "version": 1,
+  "projectId": "two-zone-demo",
+  "name": "双区电控柜 · 离线参考",
+  "workflow": {
+    "format": "firesystem.scan-graph",
+    "version": 1,
+    "scanMs": 100,
+    "inputs": [
+      {
+        "id": "smokeA",
+        "physical": "AI17",
+        "kind": "analog",
+        "ttlMs": 10000
+      },
+      {
+        "id": "heatA",
+        "physical": "AI19",
+        "kind": "analog",
+        "ttlMs": 10000
+      },
+      {
+        "id": "zoneB",
+        "physical": "DI24",
+        "kind": "digital",
+        "ttlMs": 10000
+      },
+      {
+        "id": "ack",
+        "physical": "DI26",
+        "kind": "digital",
+        "ttlMs": 10000
+      },
+      {
+        "id": "cancel",
+        "physical": "DI28",
+        "kind": "digital",
+        "ttlMs": 10000
+      }
+    ],
+    "outputs": [
+      {
+        "id": "zoneAIndicator",
+        "physical": "DO11",
+        "maxPulseMs": 5000
+      },
+      {
+        "id": "zoneBIndicator",
+        "physical": "DO14",
+        "maxPulseMs": 1000
+      }
+    ],
+    "flags": [],
+    "nodes": [
+      {
+        "id": "smokeRaised",
+        "op": "ge",
+        "input": "smokeA",
+        "value": 4
+      },
+      {
+        "id": "heatRaised",
+        "op": "ge",
+        "input": "heatA",
+        "value": 45
+      },
+      {
+        "id": "notCancelled",
+        "op": "eq",
+        "input": "cancel",
+        "value": 0
+      },
+      {
+        "id": "joint0",
+        "op": "and",
+        "a": "smokeRaised",
+        "b": "heatRaised"
+      },
+      {
+        "id": "joint",
+        "op": "and",
+        "a": "joint0",
+        "b": "notCancelled"
+      },
+      {
+        "id": "bWarn",
+        "op": "eq",
+        "input": "zoneB",
+        "value": 1
+      },
+      {
+        "id": "acknowledged",
+        "op": "eq",
+        "input": "ack",
+        "value": 1
+      },
+      {
+        "id": "aCommand",
+        "op": "output",
+        "ref": "zoneAIndicator"
+      },
+      {
+        "id": "confirmed",
+        "op": "and",
+        "a": "aCommand",
+        "b": "acknowledged"
+      },
+      {
+        "id": "feedbackAge",
+        "op": "outputAge",
+        "ref": "zoneAIndicator",
+        "ms": 2000
+      },
+      {
+        "id": "ackLow",
+        "op": "eq",
+        "input": "ack",
+        "value": 0
+      },
+      {
+        "id": "ackValid",
+        "op": "valid",
+        "input": "ack"
+      },
+      {
+        "id": "missing",
+        "op": "not",
+        "a": "ackValid"
+      },
+      {
+        "id": "absentOrLow",
+        "op": "or",
+        "a": "ackLow",
+        "b": "missing"
+      },
+      {
+        "id": "missingFeedback",
+        "op": "and",
+        "a": "feedbackAge",
+        "b": "absentOrLow"
+      },
+      {
+        "id": "cancelled",
+        "op": "eq",
+        "input": "cancel",
+        "value": 1
+      }
+    ],
+    "actions": [
+      {
+        "id": "alarmZONE.A.JOINT",
+        "when": "joint",
+        "op": "alarm",
+        "code": "ZONE.A.JOINT"
+      },
+      {
+        "id": "pulsezoneAIndicator.joint",
+        "when": "joint",
+        "op": "pulse",
+        "output": "zoneAIndicator",
+        "ms": 5000
+      },
+      {
+        "id": "recordZONE_A_CONTEXT",
+        "when": "joint",
+        "op": "log",
+        "code": "USER.ZONE_A_CONTEXT"
+      },
+      {
+        "id": "alarmZONE.B.WARNING",
+        "when": "bWarn",
+        "op": "alarm",
+        "code": "ZONE.B.WARNING"
+      },
+      {
+        "id": "recordZONE_B_WARNING",
+        "when": "bWarn",
+        "op": "log",
+        "code": "USER.ZONE_B_WARNING"
+      },
+      {
+        "id": "recordACK_RECEIVED",
+        "when": "confirmed",
+        "op": "log",
+        "code": "USER.ACK_RECEIVED"
+      },
+      {
+        "id": "alarmZONE.A.NO_ACK",
+        "when": "missingFeedback",
+        "op": "alarm",
+        "code": "ZONE.A.NO_ACK"
+      },
+      {
+        "id": "recordCANCEL_REQUESTED",
+        "when": "cancelled",
+        "op": "log",
+        "code": "USER.CANCEL_REQUESTED"
+      },
+      {
+        "id": "cancelIndicator",
+        "op": "stop",
+        "when": "cancelled",
+        "output": "zoneAIndicator"
+      }
+    ]
+  },
+  "ethernet": {
+    "mode": "dhcp"
+  },
+  "can": {
+    "bitrate": 500000,
+    "allow": [
+      {
+        "extended": false,
+        "id": 801
+      },
+      {
+        "extended": true,
+        "id": 419386085
+      }
+    ]
+  },
+  "rs485": {
+    "baud": 115200,
+    "dataBits": 8,
+    "parity": "none",
+    "stopBits": 1
+  }
+}

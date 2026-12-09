@@ -126,6 +126,10 @@ public:
     Q_INVOKABLE QVariantMap activateOfflineProject(const QVariantMap &project);
     Q_INVOKABLE QVariantMap importOfflineProject(const QUrl &url);
     Q_INVOKABLE QVariantMap exportOfflineProject(const QUrl &url, const QVariantMap &project) const;
+    Q_INVOKABLE QVariantList simulationTemplates() const;
+    Q_INVOKABLE QVariantMap readSimulationTemplate(const QString &id) const;
+    Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
+    Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
     Q_INVOKABLE QVariantMap exportWorkflowJournal(const QUrl &url, const QVariantMap &draft,
                                                  const QVariantList &samples) const;

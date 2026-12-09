@@ -34,7 +34,10 @@ bool fs_sim_dispatch(fsd_device *d,char *line,fs_sim_emit out){
     }
     if(!strcmp(w[0],"sample")||!strcmp(w[0],"offline")){
         const bool valid=!strcmp(w[0],"sample");uint32_t idx=0;int32_t v=0;
-        if(n!=(valid?3U:2U)||!number(w[1],FSP_INPUTS-1,&idx)||(valid&&!value(w[2],&v))){out("ERR syntax");return true;}
+        if(n!=(valid?3U:2U)||(valid&&!value(w[2],&v))){out("ERR syntax");return true;}
+        if(!number(w[1],FSP_INPUTS-1,&idx)){
+            const int mapped=fsd_find_input(d,w[1]);if(mapped<0){out("ERR unmapped");return true;}idx=(unsigned)mapped;
+        }
         result(fsd_sample(d,idx,valid,v),out);return true;
     }
     if(!strcmp(w[0],"tick")&&n==2){
@@ -44,6 +47,16 @@ bool fs_sim_dispatch(fsd_device *d,char *line,fs_sim_emit out){
         for(unsigned i=0;i<events.count;++i){
             snprintf(buf,sizeof buf,"AUDIT %s time=%lu index=%u",events.data[i].expired?"expired":"action",
                  (unsigned long)now,(unsigned)events.data[i].index);out(buf);
+        }
+        const fsp_profile *g=fsd_active(d);
+        for(unsigned i=0;g&&i<events.count;++i){
+            const unsigned j=events.data[i].index;
+            if(events.data[i].expired){snprintf(buf,sizeof buf,"OUTPUT-END physical=%s",g->output_pin[j]);out(buf);continue;}
+            const fsp_action *action=&g->p.act[j];
+            if(action->op==FSP_PULSE){snprintf(buf,sizeof buf,"OUTPUT-START physical=%s durationMs=%lu",g->output_pin[action->target],(unsigned long)action->duration_ms);out(buf);}
+            else if(action->op==FSP_STOP){snprintf(buf,sizeof buf,"OUTPUT-STOP physical=%s",g->output_pin[action->target]);out(buf);}
+            else if(action->op==FSP_ALARM||action->op==FSP_CUSTOM_LOG){
+                snprintf(buf,sizeof buf,"%s code=%s",action->op==FSP_ALARM?"ALARM":"CUSTOM",g->annotation[j]);out(buf);}
         }
         if(r==FSD_GRAPH)out("AUDIT conflict new-actions=rejected expirations=committed");
         result(r,out);return true;

@@ -1,5 +1,6 @@
 #include "OfflineProject.h"
 #include "WorkflowPreview.h"
+#include "GraphPreview.h"
 
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -86,7 +87,10 @@ QString error(const QJsonObject &p) {
     if(!ethernet(p["ethernet"].toObject()))return QStringLiteral("以太网参数无效");
     if(!can(p["can"].toObject()))return QStringLiteral("CAN 参数或允许 ID 无效");
     if(!serial(p["rs485"].toObject()))return QStringLiteral("RS-485 参数无效");
-    if(!WorkflowPreview::validDraft(p["workflow"].toObject()))return QStringLiteral("流程草案无效");
+    const auto w=p["workflow"].toObject();
+    if(w["format"]==QJsonValue("firesystem.scan-graph")){
+        const auto at=GraphPreview::error(w);if(!at.isEmpty())return QStringLiteral("流程图无效")+": "+at;
+    }else if(!WorkflowPreview::validDraft(w))return QStringLiteral("流程草案无效");
     return {};
 }
 

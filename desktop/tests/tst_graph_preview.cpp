@@ -56,7 +56,7 @@ void TestGraphPreview::invalidTraceAndRuntimeFailures(){
     QVERIFY(!GraphPreview::replay(g,{c(0,0),c(0,80)},300)["ok"].toBool());
     auto change=c(0,25);change["physical"]="unmapped";QVERIFY(!GraphPreview::replay(g,{change},300)["ok"].toBool());
     auto a=g["actions"].toArray();auto act=a[1].toObject();act["id"]="conflict";a.append(act);g["actions"]=a;
-    const auto conflict=GraphPreview::replay(g,{c(0,80)},300);QVERIFY(!conflict["ok"].toBool());QVERIFY(!conflict.contains("journal"));
+    const auto conflict=GraphPreview::replay(g,{c(0,80)},300);QVERIFY(!conflict["ok"].toBool());QVERIFY(conflict["journal"].toObject()["partial"].toBool()); QCOMPARE(times(conflict,"SCAN_CONFLICT"),QList<int>{200});
     g=graph();auto input=g["inputs"].toArray()[0].toObject();input["kind"]="digital";g["inputs"]=QJsonArray{input};
     QVERIFY(!GraphPreview::error(g).isEmpty()); // thresholds for a digital input must also be digital
 }

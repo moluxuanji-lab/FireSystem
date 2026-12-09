@@ -30,6 +30,7 @@ public:
         qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     }
 
+    Q_INVOKABLE QString evidenceDir() const { return qEnvironmentVariable("FIRESYSTEM_QML_EVIDENCE_DIR"); }
     Q_INVOKABLE QObject *createService()
     {
         auto dir = std::make_unique<QTemporaryDir>();

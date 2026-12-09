@@ -87,7 +87,8 @@ ApplicationWindow {
                 switch (window.currentPage) {
                 case "projects":
                 case "config": return projectProfile
-                case "workflow": return workflow
+                case "graph-designer": return designer
+                case "workflow": return window.service.activeOfflineProject.workflow.format==="firesystem.scan-graph"?designer:workflow
                 case "logs": return logs
                 case "login": return login
                 case "settings": return settings
@@ -141,6 +142,7 @@ ApplicationWindow {
     }
 
     Component { id: projectProfile; ProjectProfilePage { service: window.service } }
+    Component { id: designer; GraphDesignerPage { service:window.service } }
     Component { id: workflow; WorkflowPreviewPage { service: window.service } }
     Component { id: logs; SimulationLogsPage { service: window.service } }
     Component { id: login; LoginPage { service: window.service } }

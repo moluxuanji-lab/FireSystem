@@ -9,10 +9,10 @@
 extern "C" {
 #endif
 
-enum { FSP_INPUTS=32, FSP_OUTPUTS=16, FSP_FLAGS=24, FSP_NODES=96, FSP_ACTIONS=48,
+enum { FSP_INPUTS=32, FSP_OUTPUTS=16, FSP_FLAGS=24, FSP_NODES=160, FSP_ACTIONS=48,
        FSP_EVENTS=FSP_OUTPUTS+FSP_ACTIONS, FSP_MAX_DURATION_MS=86400000 };
-typedef enum { FSP_GE, FSP_EQ, FSP_VALID, FSP_FLAG, FSP_OUTPUT, FSP_AND, FSP_OR, FSP_NOT, FSP_HELD } fsp_op;
-typedef enum { FSP_ALARM, FSP_CUSTOM_LOG, FSP_PULSE, FSP_FLAG_SET, FSP_FLAG_CLEAR } fsp_action_op;
+typedef enum { FSP_GE, FSP_EQ, FSP_VALID, FSP_FLAG, FSP_OUTPUT, FSP_AND, FSP_OR, FSP_NOT, FSP_HELD, FSP_OUTPUT_AGE } fsp_op;
+typedef enum { FSP_ALARM, FSP_CUSTOM_LOG, FSP_PULSE, FSP_FLAG_SET, FSP_FLAG_CLEAR, FSP_STOP } fsp_action_op;
 typedef struct { uint8_t op, a, b; int32_t argument; } fsp_node;
 typedef struct { uint8_t op, when, target; uint32_t duration_ms; } fsp_action;
 typedef struct {

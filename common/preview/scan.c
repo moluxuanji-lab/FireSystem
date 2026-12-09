@@ -13,6 +13,7 @@ bool fsp_valid(const fsp_program *p)
         case FSP_GE: case FSP_EQ: case FSP_VALID: if (n->a>=p->inputs) return false; break;
         case FSP_FLAG: if (n->a>=p->flags) return false; break;
         case FSP_OUTPUT: if (n->a>=p->outputs) return false; break;
+        case FSP_OUTPUT_AGE: if(n->a>=p->outputs || n->argument<=0 || (uint32_t)n->argument>=p->max_pulse_ms[n->a])return false; break;
         case FSP_AND: case FSP_OR: if(n->a>=i||n->b>=i)return false; break;
         case FSP_NOT: if(n->a>=i)return false; break;
         case FSP_HELD: if(n->a>=i||n->argument<=0||n->argument>FSP_MAX_DURATION_MS)return false; break;
@@ -23,6 +24,7 @@ bool fsp_valid(const fsp_program *p)
         const fsp_action *a=&p->act[i]; if(a->when>=p->nodes)return false;
         switch(a->op) {
         case FSP_ALARM: case FSP_CUSTOM_LOG: break;
+        case FSP_STOP: if(a->target>=p->outputs)return false; break;
         case FSP_PULSE: if(a->target>=p->outputs||!a->duration_ms||a->duration_ms>p->max_pulse_ms[a->target])return false; break;
         case FSP_FLAG_SET: case FSP_FLAG_CLEAR: if(a->target>=p->flags)return false; break;
         default:return false;
@@ -44,7 +46,7 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
     if(!s||!in||!events||!fsp_valid(p))return FSP_INVALID_PROGRAM;
     if(s->initialized && now<s->last_ms)return FSP_TIME_ORDER;
     fsp_state next=*s; fsp_events out={0}; int8_t written_flags[FSP_FLAGS]={0};
-    bool pulse[FSP_OUTPUTS]={false};
+    bool pulse[FSP_OUTPUTS]={false},stop[FSP_OUTPUTS]={false};
     for(unsigned i=0;i<p->outputs;++i) {
         if(next.outputs[i] && now-next.opened_ms[i]>=next.duration_ms[i]) {
             next.outputs[i]=false;out.data[out.count++]=(fsp_event){true,(uint8_t)i};
@@ -61,6 +63,7 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
         case FSP_VALID:v=in[n->a].valid;break;
         case FSP_FLAG:v=next.flags[n->a];break;
         case FSP_OUTPUT:v=next.outputs[n->a];break;
+        case FSP_OUTPUT_AGE:v=next.outputs[n->a] && now-next.opened_ms[n->a]>=(uint32_t)n->argument;break;
         case FSP_AND:v=both(next.values[n->a],next.values[n->b]);break;
         case FSP_OR:v=either(next.values[n->a],next.values[n->b]);break;
         case FSP_NOT:v=next.values[n->a]<0?-1:!next.values[n->a];break;
@@ -82,8 +85,11 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
         if(!trigger)continue;
         if(a->op==FSP_PULSE) {
             // A second request must not silently extend an active pulse.
-            if(pulse[a->target]||next.outputs[a->target])goto conflict;
+            if(stop[a->target]||pulse[a->target]||next.outputs[a->target])goto conflict;
             pulse[a->target]=true;next.opened_ms[a->target]=now;next.duration_ms[a->target]=a->duration_ms;
+        } else if(a->op==FSP_STOP){
+            if(pulse[a->target])goto conflict;
+            stop[a->target]=true;
         } else if(a->op==FSP_FLAG_SET||a->op==FSP_FLAG_CLEAR) {
             const int8_t desired=a->op==FSP_FLAG_SET?1:-1;
             if(written_flags[a->target] && written_flags[a->target]!=desired)goto conflict;
@@ -91,7 +97,7 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
         }
         out.data[out.count++]=(fsp_event){false,(uint8_t)i};
     }
-    for(unsigned i=0;i<p->outputs;++i) if(pulse[i])next.outputs[i]=true;
+    for(unsigned i=0;i<p->outputs;++i) if(stop[i])next.outputs[i]=false;else if(pulse[i])next.outputs[i]=true;
     for(unsigned i=0;i<p->flags;++i) if(written_flags[i])next.flags[i]=written_flags[i]>0;
     next.initialized=true;next.last_ms=now;*s=next;*events=out;return FSP_OK;
 conflict:

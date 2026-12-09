@@ -54,6 +54,7 @@ WorkbenchPage {
         parentPage: "engineering"
         pageTitle: page.t("流程设计")
     }
+    WorkbenchButton {text:page.t("可编程流程图");objectName:"openGraphDesigner";onClicked:page.service.navigateTo("graph-designer")}
     SectionCard {
         Layout.fillWidth: true
         title: page.t("离线流程预览")

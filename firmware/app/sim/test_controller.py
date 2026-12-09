@@ -30,12 +30,12 @@ def main():
         image=bytes.fromhex(proc.stdout);assert image.startswith(b"FSG1");return image.hex()
     before=[sha(a.desktop),sha(a.controller)];wa,za=compile(w),compile(z)
     assert wa!=za
-    commands=["id","status","install "+wa,"sample 0 80","sample 0 77","tick 0"]
+    commands=["id","status","install "+wa,"sample AI3 80","sample AI3 77","tick 0"]
     commands += [f"tick {i}" for i in range(100,10001,100)]
     bad=wa[:-2]+("00" if wa[-2:]!="00" else "ff")
     commands+=["install "+bad,"install "+wa[:-4],"status","install "+za,"sample 0 1","tick 0","status",
-        "sample 1 1","sample 2 1","tick 100","status","install "+wa,"tick 150","tick 200","tick 300","tick 400","status",
-        "install "+wa,"sample 0 80","tick 0","offline 0","tick 100","status","bogus","end"]
+        "sample DI8 1","sample DI4 1","tick 100","status","install "+wa,"tick 150","tick 200","tick 300","tick 400","status",
+        "install "+wa,"sample 0 80","tick 0","offline 0","tick 100","status","sample DI8 1","bogus","end"]
     p=subprocess.run([a.controller],input="\n".join(commands)+"\n",capture_output=True,text=True,timeout=8,check=True)
     lines=p.stdout.splitlines()
     groups=[];segment=[]
@@ -48,7 +48,7 @@ def main():
     pairs=list(zip(commands,groups)); events=lambda g:[x for x in g if x.startswith("AUDIT action")]
     def answer(key,occ=0):return [s for c,s in pairs if c==key][occ]
     assert answer("id")[0].startswith("ID FSSIM/1") and "uid=unavailable" in answer("id")[0]
-    assert answer("status")==["ERR no-profile"] and answer("sample 0 77")==["ERR duplicate"]
+    assert answer("status")==["ERR no-profile"] and answer("sample AI3 77")==["ERR duplicate"]
     assert not any(events(g) for c,g in pairs[:105] if c.startswith("tick"))
     assert events(answer("tick 9900"))==[] and events(answer("tick 10000"))==["AUDIT action time=10000 index=0"]
     assert answer("install "+bad)==["ERR image"] and answer("install "+wa[:-4])==["ERR image"]
@@ -58,6 +58,9 @@ def main():
     assert answer("install "+wa,1)==["ERR active"] and answer("tick 150")==["ERR time"]
     assert "AUDIT expired time=400 index=0" in answer("tick 400",1) and "OUTPUT 0 command=0" in answer("status",4)
     assert "STATUS generation=3 time=100 scanMs=100" in answer("status",5) and "INPUT 0 unknown" in answer("status",5)
+    assert answer("sample DI8 1",1)==["ERR unmapped"]
+    assert "OUTPUT-START physical=DO7 durationMs=300" in answer("tick 100",1) and "CUSTOM code=USER.ZONE_B" in answer("tick 100",1)
+    assert "ALARM code=LEVEL1" in answer("tick 10000") and "OUTPUT-END physical=DO7" in answer("tick 400",1)
     assert answer("bogus")==["ERR unsupported"] and answer("end")==["BYE"];assert before==[sha(a.desktop),sha(a.controller)]
     evidence=dict(backend="Zephyr native_sim/native/64; in-memory only",desktopSHA256=before[0],controllerSHA256=before[1],
               scope="distinct example graphs A/B/A, not full Widetemp acceptance",images=[wa,za],graphs=[w,z],commands=commands,raw=p.stdout)

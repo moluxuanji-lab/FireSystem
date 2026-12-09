@@ -66,10 +66,11 @@ QString parse(const QJsonObject &d,Graph &g) {
             ix=g.ins.indexOf(a["input"].toString());opcode=op=="ge"?FSP_GE:FSP_EQ;
             ok=exact(a,{"id","op","input","value"})&&i32(a["value"],-1000000,1000000,&arg);
             if(ix>=0 && g.binary[ix] && (arg<0||arg>1))ok=false;
-        }else if(op=="valid"||op=="flag"||op=="output"){
+        }else if(op=="valid"||op=="flag"||op=="output"||op=="outputAge"){
             const char *key=op=="valid"?"input":"ref";
             ix=(op=="valid"?g.ins:op=="flag"?g.flags:g.outs).indexOf(a[key].toString());
-            opcode=op=="valid"?FSP_VALID:op=="flag"?FSP_FLAG:FSP_OUTPUT;ok=exact(a,{"id","op",key});
+            opcode=op=="valid"?FSP_VALID:op=="flag"?FSP_FLAG:op=="outputAge"?FSP_OUTPUT_AGE:FSP_OUTPUT;
+            ok=op=="outputAge"?exact(a,{"id","op",key,"ms"})&&i32(a["ms"],1,FSP_MAX_DURATION_MS,&arg):exact(a,{"id","op",key});
         }else if(op=="and"||op=="or"){
             ix=g.nodes.indexOf(a["a"].toString());iy=g.nodes.indexOf(a["b"].toString());
             opcode=op=="and"?FSP_AND:FSP_OR;ok=exact(a,{"id","op","a","b"});
@@ -88,6 +89,8 @@ QString parse(const QJsonObject &d,Graph &g) {
             opcode=op=="alarm"?FSP_ALARM:FSP_CUSTOM_LOG;annotation=a["code"].toString();
             ok=exact(a,{"id","op","when","code"})&&ident(annotation) &&
                 (op=="log"?annotation.startsWith("USER.")&&annotation.size()>5:!annotation.startsWith("USER."));
+        }else if(op=="stop"){
+            opcode=FSP_STOP;target=g.outs.indexOf(a["output"].toString());ok=exact(a,{"id","op","when","output"});
         }else if(op=="pulse"){
             opcode=FSP_PULSE;target=g.outs.indexOf(a["output"].toString());
             ok=exact(a,{"id","op","when","output","ms"})&&i32(a["ms"],1,FSP_MAX_DURATION_MS,&ms);
@@ -104,6 +107,9 @@ QString parse(const QJsonObject &d,Graph &g) {
 QByteArray image(const Graph &g) {
     fsp_profile p{};p.p=g.p;p.scan_ms=g.scanMs;
     for(int i=0;i<g.ins.size();++i){p.ttl[i]=g.ttl[i];p.binary[i]=g.binary[i];}
+    for(int i=0;i<g.ins.size();++i)qstrncpy(p.input_pin[i],g.inputPins[i].toLatin1().constData(),FSP_SYMBOL_LEN+1);
+    for(int i=0;i<g.outs.size();++i)qstrncpy(p.output_pin[i],g.outputPins[i].toLatin1().constData(),FSP_SYMBOL_LEN+1);
+    for(int i=0;i<g.actions.size();++i)qstrncpy(p.annotation[i],g.annotations[i].toLatin1().constData(),FSP_SYMBOL_LEN+1);
     QByteArray bytes(FSP_IMAGE_LIMIT,0);const auto n=fsp_encode(&p,reinterpret_cast<uint8_t *>(bytes.data()),bytes.size());
     bytes.resize(n);return bytes;
 }
@@ -132,8 +138,9 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
     fsd_device device{};fsd_init(&device);const auto bytes=image(g);
     if(fsd_install(&device,reinterpret_cast<const uint8_t *>(bytes.constData()),bytes.size())!=FSD_OK)
         return err(QStringLiteral("流程图无效"),"image");
-    const auto &s=device.state;QJsonArray records;
+    const auto &s=device.state;QJsonArray records;bool overflow=false;
     auto log=[&](int t,const QString &lvl,const QString &src,const QString &event,const QJsonObject &fields) {
+        if(records.size()>=255){overflow=true;return;}
         records.append(QJsonObject{{"timeMs",t},{"level",lvl},{"source",src},{"event",event},{"fields",fields},
             {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
     };
@@ -148,12 +155,6 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
             log(now,"info","simulation","INPUT_SAMPLED",fields);
         }
         fsp_events e{};uint32_t stale=0;const auto rc=fsd_advance(&device,uint32_t(now),&e,&stale);
-        if(rc!=FSD_OK){
-            auto fail=err(QStringLiteral("模拟流程冲突"),"t="+QString::number(now));QJsonArray ended;QJsonObject safe;
-            for(unsigned j=0;j<e.count;++j)if(e.data[j].expired)ended.append(g.outs[e.data[j].index]);
-            for(int i=0;i<g.outs.size();++i)safe[g.outs[i]]=s.outputs[i];
-            fail["expiredOutputs"]=ended;fail["outputs"]=safe;return fail;
-        }
         for(int i=0;i<g.ins.size();++i)if(stale&(UINT32_C(1)<<i))
             log(now,"warning","simulation","INPUT_STALE",{{"input",g.ins[i]},{"physical",g.inputPins[i]}});
         for(unsigned j=0;j<e.count;++j){
@@ -162,20 +163,35 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
             const auto a=g.p.act[k];QJsonObject fields{{"action",g.actions[k]},{"condition",g.nodes[a.when]}};
             if(a.op==FSP_ALARM||a.op==FSP_CUSTOM_LOG) log(now,a.op==FSP_ALARM?"warning":"info",
                 a.op==FSP_ALARM?"workflow":"user-rule",g.annotations[k],fields);
-            else if(a.op==FSP_PULSE){
+            else if(a.op==FSP_STOP){
+                fields["output"]=g.outs[a.target];fields["physical"]=g.outputPins[a.target];log(now,"info","workflow","PULSE_STOPPED",fields);
+            }else if(a.op==FSP_PULSE){
                 fields["output"]=g.outs[a.target];fields["physical"]=g.outputPins[a.target];fields["ms"]=int(a.duration_ms);
                 log(now,"info","workflow","PULSE_STARTED",fields);
             }else{
                 fields["flag"]=g.flags[a.target];fields["value"]=a.op==FSP_FLAG_SET;log(now,"info","workflow","FLAG_CHANGED",fields);
             }
         }
-        if(records.size()>255)return err(QStringLiteral("最多支持 256 条记录"),"t="+QString::number(now));
+        if(rc!=FSD_OK||overflow){
+            const bool conflict=rc!=FSD_OK;auto fail=err(conflict?QStringLiteral("模拟流程冲突"):QStringLiteral("最多支持 256 条记录"),"t="+QString::number(now));
+            QJsonArray ended;QJsonObject safe;
+            for(unsigned j=0;j<e.count;++j)if(e.data[j].expired)ended.append(g.outs[e.data[j].index]);
+            for(int i=0;i<g.outs.size();++i)safe[g.outs[i]]=s.outputs[i];
+            QJsonObject fields{{"newActionsCommitted",!conflict},{"traceTruncated",overflow},{"deviceConnected",false}};
+            records.append(QJsonObject{{"timeMs",now},{"level","error"},{"source","simulation"},
+                {"event",conflict?"SCAN_CONFLICT":"TRACE_RECORD_LIMIT"},{"fields",fields},
+                {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
+            fail["expiredOutputs"]=ended;fail["outputs"]=safe;fail["journal"]=QJsonObject{
+                {"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"outcome","failed"},
+                {"partial",true},{"records",records}};return fail;
+        }
     }
     QJsonObject output,flags,nodes;
     for(int i=0;i<g.outs.size();++i)output[g.outs[i]]=s.outputs[i];
     for(int i=0;i<g.flags.size();++i)flags[g.flags[i]]=s.flags[i];
     for(int i=0;i<g.nodes.size();++i)nodes[g.nodes[i]]=s.values[i]<0?QJsonValue::Null:QJsonValue(bool(s.values[i]));
-    log(endMs,"info","simulation","REPLAY_FINISHED",{{"deviceConnected",false}});
+    records.append(QJsonObject{{"timeMs",endMs},{"level","info"},{"source","simulation"},{"event","REPLAY_FINISHED"},
+        {"fields",QJsonObject{{"deviceConnected",false}}},{"detail","Virtual execution complete; deviceConnected=false."}});
     return {{"ok",true},{"journal",QJsonObject{{"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"records",records}}},
             {"outputs",output},{"flags",flags},{"nodes",nodes}};
 }

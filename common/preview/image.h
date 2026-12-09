@@ -7,8 +7,10 @@ extern "C" {
 #endif
 /* FSG1 is a portable, little-endian virtual control image. CRC is a corruption
  * check only. It is not a real-device configuration or a deployment format. */
-enum { FSP_IMAGE_LIMIT=2048 };
-typedef struct {fsp_program p;uint16_t scan_ms;uint32_t ttl[FSP_INPUTS];bool binary[FSP_INPUTS];} fsp_profile;
+enum { FSP_IMAGE_LIMIT=8192, FSP_SYMBOL_LEN=40 };
+typedef struct {fsp_program p;uint16_t scan_ms;uint32_t ttl[FSP_INPUTS];bool binary[FSP_INPUTS];
+    char input_pin[FSP_INPUTS][FSP_SYMBOL_LEN+1],output_pin[FSP_OUTPUTS][FSP_SYMBOL_LEN+1];
+    char annotation[FSP_ACTIONS][FSP_SYMBOL_LEN+1];} fsp_profile;
 typedef enum {FSD_OK,FSD_BAD_IMAGE,FSD_NO_PROFILE,FSD_INPUT,FSD_TIME,FSD_DUPLICATE,
               FSD_BUSY,FSD_GRAPH,FSD_EMPTY} fsd_result;
 typedef struct {
@@ -24,6 +26,7 @@ void fsd_init(fsd_device *d);
 fsd_result fsd_install(fsd_device *d,const uint8_t *buf,size_t size);
 fsd_result fsd_sample(fsd_device *d,unsigned input,bool valid,int32_t value);
 fsd_result fsd_advance(fsd_device *d,uint32_t now,fsp_events *events,uint32_t *stale_mask);
+int fsd_find_input(const fsd_device *d,const char *physical);
 const fsp_profile *fsd_active(const fsd_device *d);
 #ifdef __cplusplus
 }

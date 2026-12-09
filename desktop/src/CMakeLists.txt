@@ -62,6 +62,9 @@ qt_add_qml_module(${UI_TARGET}
     RESOURCES
         qml/components/firesystem.svg
         examples/sample.simlog.json
+        examples/projects/catalog.json
+        examples/projects/widetemp-sim.json
+        examples/projects/two-zone-sim.json
     QML_FILES
         Main.qml
         FluentUIDeps.qml
@@ -79,6 +82,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/components/WorkbenchPage.qml
         qml/components/WorkbenchSidebar.qml
         qml/components/WorkbenchStyle.qml
+        qml/pages/GraphDesignerPage.qml
         qml/pages/ProjectProfilePage.qml
         qml/pages/WorkflowPreviewPage.qml
         qml/pages/SimulationLogsPage.qml
