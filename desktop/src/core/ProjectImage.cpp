@@ -1,4 +1,5 @@
 #include "ProjectImage.h"
+#include "ProjectBindings.h"
 #include "OfflineProject.h"
 #include "GraphPreview.h"
 #include "WorkflowPreview.h"
@@ -16,6 +17,7 @@ QByteArray compileSimulationProject(const QJsonObject &p){
         auto f=v.toObject();c.allow[c.allowed++]=uint32_t(f["id"].toInt())|(f["extended"].toBool()?0x80000000U:0);}
     c.baud=serial["baud"].toInt();c.bits=serial["dataBits"].toInt();c.stop=serial["stopBits"].toInt();
     c.parity=serial["parity"]=="none"?0:serial["parity"]=="odd"?1:2;
+    if(!compileBindings(p,c))return {};
     QByteArray pkg(FSC_LIMIT,0);pkg.resize(fsc_encode((const uint8_t*)graph.constData(),size_t(graph.size()),&c,(uint8_t*)pkg.data(),size_t(pkg.size())));return pkg;
 }
 }

@@ -62,3 +62,9 @@ Real ZLG model and SDK are unconfirmed; consult the
 The terminal uses a restricted [RFC 854 Telnet NVT](https://www.rfc-editor.org/rfc/rfc854.html)
 decoder (CR/LF, CR/NUL, escaped IAC, fragmented negotiation), in-memory peer and
 declared read-only commands. It is neither a live TCP connection nor an OS shell.
+
+FSC1 revision 2 optionally adds validated CAN / addressed RS‑485 field bindings. FSG1 revision 3 may carry bounded UTF-8 log text and a selected input capture; emitted NOTE / CONTEXT records include source quality and a value only when known. Older shapes without additions retain their previous versions. Verify the real GUI's exported mapping by passing its path to:
+
+    python3 firmware/app/sim/test_mapped_inputs.py --desktop EXE --station NATIVE --project GUI_DIR/gui-bus-bound.json --evidence raw-frame-traces.json
+
+The virtual desktop companion can additionally retain a project in an atomic file; the Zephyr target remains an in-memory native_sim endpoint. See [desktop adapters and what was tested](../../../desktop/docs/transport-adapters.md) for actual process / client boundaries and deployment exclusions.

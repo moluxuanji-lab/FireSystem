@@ -10,6 +10,7 @@ extern "C" {
 enum { FSP_IMAGE_LIMIT=8192, FSP_SYMBOL_LEN=48 };
 typedef struct {fsp_program p;uint16_t scan_ms;uint32_t ttl[FSP_INPUTS];bool binary[FSP_INPUTS];
     char input_pin[FSP_INPUTS][FSP_SYMBOL_LEN+1],output_pin[FSP_OUTPUTS][FSP_SYMBOL_LEN+1];
+    uint8_t capture[FSP_ACTIONS];char note[FSP_ACTIONS][FSP_SYMBOL_LEN+1];
     char annotation[FSP_ACTIONS][FSP_SYMBOL_LEN+1];} fsp_profile;
 typedef enum {FSD_OK,FSD_BAD_IMAGE,FSD_NO_PROFILE,FSD_INPUT,FSD_TIME,FSD_DUPLICATE,
               FSD_BUSY,FSD_GRAPH,FSD_EMPTY,FSD_CAPABILITY,FSD_TIMEOUT,FSD_INTERRUPTED} fsd_result;

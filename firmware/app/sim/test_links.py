@@ -10,7 +10,7 @@ def main():
  sw=f"peer {ip('192.168.25.30')} {ip('192.168.25.40')}";dz=f"peer {ip('192.0.2.2')} {ip('192.0.2.1')}"
  prog=["project "+w,"links",sw,dz,"can-rx std 801 250000","can-rx ext 801 250000","can-rx std 801 500000","serial-rx 9600 8 0 1","serial-rx 9600 8 1 1",
   "project "+z+" timeout","links","project "+z+" interrupted","links","project "+z[:-6],"links","restart-sim","links","project "+z,"links",sw,dz,
-  "can-rx std 801 500000","serial-rx 115200 8 0 1","serial-rx 9600 8 0 1","end"]
+  "can-rx std 801 500000","serial-rx 115200 8 0 1","serial-rx 9600 8 0 1","dhcp lose",dz,"links","dhcp renew",dz,"links","end"]
  r=subprocess.run([a.controller],input="\n".join(prog)+"\n",text=True,capture_output=True,check=True,timeout=8)
  arr=[];one=[]
  for l in r.stdout.splitlines():
@@ -26,6 +26,8 @@ def main():
  assert arr[15]==["OK"] and arr[16][0].replace("generation=2","generation=1")==arr[1][0]
  assert "mode=dhcp" in arr[18][0] and "generation=3" in arr[18][0]
  assert [x[0] for x in arr[19:24]]==["PEER unreachable","PEER reachable","FRAME accepted","SERIAL accepted","SERIAL framing-mismatch"]
+ assert arr[24][0]=="LEASE lost" and arr[25][0]=="PEER unreachable" and "LEASE lost" in arr[26]
+ assert arr[27][0]=="LEASE bound" and arr[28][0]=="PEER reachable" and arr[29]==arr[18]
  if a.evidence:a.evidence.write_text(json.dumps(dict(method="Scripted memory-only links. No sockets, real DHCP/CAN/serial, flash or cable.",desktop=hashlib.sha256(Path(a.desktop).read_bytes()).hexdigest(),controller=hashlib.sha256(Path(a.controller).read_bytes()).hexdigest(),commands=prog,raw=r.stdout),indent=2))
  print("PASS: static/DHCP simulated link; CAN pass/filter std vs ext and wrong rate; RS485 framing; timeout/interruption/truncation rollback; simulated RAM reboot; profile switch.")
 if __name__=="__main__":main()

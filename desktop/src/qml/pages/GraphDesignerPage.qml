@@ -74,7 +74,7 @@ WorkbenchPage {
         arg1.currentIndex=arg1.model.indexOf(r1)
         arg2.currentIndex=arg2.model.indexOf(r2)
         const number=row.ttlMs ?? row.maxPulseMs ?? row.value ?? row.ms ?? 0
-        argNumber.value=number; annotation.text=row.code || ""
+        argNumber.value=number; annotation.text=row.code || "";logNote.text=row.text||"";logCapture.currentIndex=Math.max(0,logCapture.model.indexOf(row.capture||""))
     }
     function row() {
         const g=group,op=opBox.currentText,id=rowId.text.trim(),v=argNumber.value
@@ -92,6 +92,7 @@ WorkbenchPage {
         } else {
             r.when=x
             if(op==="alarm"||op==="log")r.code=annotation.text.trim()
+            if(op==="log"){if(logNote.text)r.text=logNote.text;if(logCapture.currentIndex>0)r.capture=logCapture.currentText;}
             if(op==="pulse"){r.output=y;r.ms=v}
             if(op==="stop")r.output=y
             if(op==="set"||op==="clear")r.flag=y
@@ -221,6 +222,10 @@ WorkbenchPage {
             WorkbenchComboBox {id:arg1;objectName:"graphArg1";visible:["nodes","actions"].indexOf(page.group)>=0;Layout.fillWidth:true;model:page.refsOne(page.group,opBox.currentText)}
             Text {visible:arg2.visible;color:WorkbenchStyle.ink;text:page.t("目标或第二依赖")}
             WorkbenchComboBox {id:arg2;objectName:"graphArg2";visible:model.length>0 || ["and","or","set","clear","pulse","stop"].indexOf(opBox.currentText)>=0;Layout.fillWidth:true;model:page.refsTwo(page.group,opBox.currentText)}
+            Text {visible:logNote.visible;text:"自定义日志说明";color:WorkbenchStyle.ink}
+            FluTextBox {id:logNote;objectName:"graphLogText";visible:opBox.currentText==="log";Layout.fillWidth:true;placeholderText:"可选，不改报警或阀状态";maximumLength:48}
+            Text {visible:logCapture.visible;text:"记录当时读数";color:WorkbenchStyle.ink}
+            WorkbenchComboBox {id:logCapture;objectName:"graphLogCapture";visible:opBox.currentText==="log";Layout.fillWidth:true;model:[""].concat(page.options("inputs"))}
             Text {visible:argNumber.visible;color:WorkbenchStyle.ink;text:page.group==="inputs"?page.t("样本有效期（ms）"):page.group==="outputs"?page.t("输出限时（ms）"):(["ge","eq"].indexOf(opBox.currentText)>=0?page.t("比较值（输入单位）"):page.t("时长（ms）"))}
             FluSpinBox {id:argNumber;objectName:"graphNumber";visible:["inputs","outputs"].indexOf(page.group)>=0||["ge","eq","held","pulse","outputAge"].indexOf(opBox.currentText)>=0
                 Layout.fillWidth:true;from:-1000000;to:86400000;value:1000;editable:true}

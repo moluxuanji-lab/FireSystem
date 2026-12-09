@@ -1,4 +1,5 @@
 #pragma once
+#include "VciCanPort.h"
 #include <QByteArray>
 #include <QJsonObject>
 #include <QElapsedTimer>
@@ -10,15 +11,19 @@ namespace FireSystem {
  * application directory, never from project data or an editable command. */
 class VirtualWorkbench {
 public:
-    VirtualWorkbench()=default;
+    VirtualWorkbench();
     ~VirtualWorkbench();
     QVariantMap perform(const QString &verb,const QVariantMap &args,const QJsonObject &project);
     QVariantMap snapshot() const;
     QJsonObject journal() const;
     void close();
+    void setOfflineStore(const QString &directory){storeDirectory=directory;}
 private:
+    void disconnectTransport();
+    QString storeDirectory;
     QVariantMap exchange(const QByteArray &cmd);
     QVariantMap observe(const QString &kind,const QVariantMap &result);
+    std::unique_ptr<Maintenance::VciCanPort> can;
     QProcess child;
     QVariantList audit;
     QElapsedTimer wall;

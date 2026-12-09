@@ -146,6 +146,7 @@ public:
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
     Q_INVOKABLE QVariantMap exportWorkflowJournal(const QUrl &url, const QVariantMap &draft,
                                                  const QVariantList &samples) const;
+    Q_INVOKABLE QVariantMap savedSimulationJournal(bool previous=false) const;
     Q_INVOKABLE QVariantMap exampleSimulationJournal() const;
     Q_INVOKABLE QVariantMap openSimulationJournal(const QUrl &url) const;
     Q_INVOKABLE bool pageAvailable(const QString &page) const;
@@ -205,6 +206,7 @@ signals:
     void toastRequested(const QString &message, const QString &kind);
 
 private:
+    bool m_priorAuditPending=false;
     QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);
     struct PendingSettingsImport {
         QJsonArray accounts;

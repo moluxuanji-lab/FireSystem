@@ -41,14 +41,21 @@ static fsd_result advance(fsd_device *d,uint32_t now,bool stamp,fs_sim_emit out)
             if(action->op==FSP_PULSE){snprintf(buf,sizeof buf,"OUTPUT-START physical=%s durationMs=%lu",g->output_pin[action->target],(unsigned long)action->duration_ms);out(buf);}
             else if(action->op==FSP_STOP){snprintf(buf,sizeof buf,"OUTPUT-STOP physical=%s",g->output_pin[action->target]);out(buf);}
             else if(action->op==FSP_ALARM||action->op==FSP_CUSTOM_LOG){
-                snprintf(buf,sizeof buf,"%s code=%s",action->op==FSP_ALARM?"ALARM":"CUSTOM",g->annotation[j]);out(buf);}
+                snprintf(buf,sizeof buf,"%s code=%s",action->op==FSP_ALARM?"ALARM":"CUSTOM",g->annotation[j]);out(buf);
+                if(action->op==FSP_CUSTOM_LOG){
+                    if(g->note[j][0]){snprintf(buf,sizeof buf,"NOTE %s",g->note[j]);out(buf);}
+                    if(g->capture[j]){unsigned ix=g->capture[j]-1;const fsp_input sample=d->samples[ix];
+                        if(sample.valid)snprintf(buf,sizeof buf,"CONTEXT pin=%s value=%ld",g->input_pin[ix],(long)sample.value);
+                        else {snprintf(buf,sizeof buf,"CONTEXT pin=%s unknown",g->input_pin[ix]);}
+                        out(buf);}
+                }}
         }
         if(r==FSD_GRAPH)out("AUDIT conflict new-actions=rejected expirations=committed");
     return r;
 }
 bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
-    fsd_device *d=&station->board;char *w[5]={0};unsigned n=0;char *p=line;char buf[110];
-    while(*p){while(*p==' ')++p;if(!*p)break;if(n==5){out("ERR syntax");return true;}w[n++]=p;while(*p&&*p!=' ')++p;if(*p)*p++=0;}
+    fsd_device *d=&station->board;char *w[7]={0};unsigned n=0;char *p=line;char buf[110];
+    while(*p){while(*p==' ')++p;if(!*p)break;if(n==7){out("ERR syntax");return true;}w[n++]=p;while(*p&&*p!=' ')++p;if(*p)*p++=0;}
     if(!n){out("ERR syntax");return true;}
     if(!strcmp(w[0],"end")&&n==1){out("BYE");return false;}
     if(!strcmp(w[0],"id")&&n==1){char uid[65];fs_board_uid(uid,sizeof uid);snprintf(buf,sizeof buf,"ID FSSIM/1 chip=simulated uid=%s io=memory",uid);out(buf);return true;}
@@ -57,6 +64,7 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
         if(!station->commissioned){out("ERR no-project");return true;}
         const fsc_config *c=&station->links;snprintf(buf,sizeof buf,"LINK generation=%lu digest=%08lx mode=%s ip=%08lx mask=%08lx gateway=%08lx",
             (unsigned long)d->generation,(unsigned long)station->digest,c->dhcp?"dhcp":"static",(unsigned long)c->ip,(unsigned long)c->mask,(unsigned long)c->gateway);out(buf);
+        if(c->dhcp)out(station->lease_valid?"LEASE bound":"LEASE lost");
         snprintf(buf,sizeof buf,"CAN bitrate=%lu allow=%u",(unsigned long)c->can_rate,c->allowed);out(buf);
         for(unsigned i=0;i<c->allowed;++i){snprintf(buf,sizeof buf,"FILTER %s id=%lu",c->allow[i]&0x80000000U?"ext":"std",(unsigned long)(c->allow[i]&0x7fffffffU));out(buf);}
         snprintf(buf,sizeof buf,"RS485 baud=%lu bits=%u parity=%u stop=%u",(unsigned long)c->baud,c->bits,c->parity,c->stop);out(buf);out("OK");return true;
@@ -74,6 +82,9 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
         uint8_t bytes[8]={0};for(size_t i=0;i<length/2;++i){
             const int a=nibble(data[2*i]),b=nibble(data[2*i+1]);if(a<0||b<0){out("ERR data");return true;}bytes[i]=(uint8_t)(16*a+b);}
         if(!fsc_can(&station->links,id,ext,rate)){out("FRAME filtered");out("OK");return true;}
+        unsigned mapped=0;fsd_result decoded=fsc_decode_frame(station,ext?2:1,id,bytes,length/2,&mapped);
+        if(decoded!=FSD_OK){result(decoded,out);return true;}
+        if(mapped){snprintf(buf,sizeof buf,"MAPPED inputs=%u",mapped);out(buf);}
         station->received=true;station->frame_id=id;station->frame_ext=ext;station->frame_len=(uint8_t)(length/2);
         memcpy(station->frame_data,bytes,sizeof bytes);out("FRAME accepted");out("OK");return true;
     }
@@ -96,10 +107,26 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
         if(!number(w[1],1000000,&rate)||!number(w[2],9,&bits)||!number(w[3],2,&parity)||!number(w[4],2,&stop)){out("ERR syntax");return true;}
         out(fsc_serial(&station->links,rate,bits,parity,stop)?"SERIAL accepted":"SERIAL framing-mismatch");out("OK");return true;
     }
+    if(!strcmp(w[0],"serial-frame")&&n==7){
+        uint32_t rate,bits,parity,stop,address;
+        if(!station->commissioned){out("ERR no-project");return true;}
+        if(!number(w[1],1000000,&rate)||!number(w[2],9,&bits)||!number(w[3],2,&parity)||!number(w[4],2,&stop)||
+           !number(w[5],247,&address)||!address){out("ERR syntax");return true;}
+        if(!fsc_serial(&station->links,rate,bits,parity,stop)){out("SERIAL framing-mismatch");out("OK");return true;}
+        const size_t len=strlen(w[6]);uint8_t payload[32];if(!len||(len&1)||len>2*sizeof payload){out("ERR data");return true;}
+        for(size_t i=0;i<len/2;++i){int a=nibble(w[6][2*i]),b=nibble(w[6][2*i+1]);if(a<0||b<0){out("ERR data");return true;}payload[i]=(uint8_t)(a*16+b);}
+        unsigned mapped=0;const fsd_result decoded=fsc_decode_frame(station,3,address,payload,len/2,&mapped);
+        if(decoded!=FSD_OK){result(decoded,out);return true;}snprintf(buf,sizeof buf,"MAPPED inputs=%u",mapped);out(buf);out("SERIAL received");out("OK");return true;
+    }
+    if(!strcmp(w[0],"dhcp")&&n==2){
+        if(!station->commissioned||!station->links.dhcp){out("ERR not-dhcp");return true;}
+        if(!strcmp(w[1],"lose"))station->lease_valid=false;else if(!strcmp(w[1],"renew"))station->lease_valid=true;
+        else{out("ERR lease-event");return true;}out(station->lease_valid?"LEASE bound":"LEASE lost");out("OK");return true;
+    }
     if(!strcmp(w[0],"peer")&&n==3){
         uint32_t local,peer;if(!station->commissioned){out("ERR no-project");return true;}
         if(!number(w[1],UINT32_MAX,&local)||!number(w[2],UINT32_MAX,&peer)){out("ERR syntax");return true;}
-        out(fsc_peer(&station->links,local,peer)?"PEER reachable":"PEER unreachable");out("OK");return true;
+        out((!station->links.dhcp||station->lease_valid)&&fsc_peer(&station->links,local,peer)?"PEER reachable":"PEER unreachable");out("OK");return true;
     }
     const bool project=!strcmp(w[0],"project");
     if((!strcmp(w[0],"install")&&n==2)||(project&&(n==2||n==3))){

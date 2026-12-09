@@ -3,6 +3,8 @@
 #include <QQmlEngine>
 #include <QQmlContext>
 #include <QFile>
+#include <QFileInfo>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -31,6 +33,11 @@ public:
     }
 
     Q_INVOKABLE QString evidenceDir() const { return qEnvironmentVariable("FIRESYSTEM_QML_EVIDENCE_DIR"); }
+    Q_INVOKABLE QUrl evidenceFile(const QString &name) const
+    {
+        if(evidenceDir().isEmpty() || QFileInfo(name).fileName()!=name) return {};
+        return QUrl::fromLocalFile(QDir(evidenceDir()).filePath(name));
+    }
     Q_INVOKABLE QObject *createService()
     {
         auto dir = std::make_unique<QTemporaryDir>();

@@ -32,7 +32,7 @@ WorkbenchPage {
     function t(key) { return i18n ? i18n.t(key, i18n.revision) : key }
     function openJournal(url, example) {
         if (!service) return
-        const result = example ? service.exampleSimulationJournal() : service.openSimulationJournal(url)
+        const result = (example==="saved" || example==="previous") ? service.savedSimulationJournal(example==="previous") : example ? service.exampleSimulationJournal() : service.openSimulationJournal(url)
         errorKey = result.ok ? "" : result.error
         errorRow = result.row || 0
         if (!result.ok) return // keep the last successfully loaded snapshot
@@ -74,6 +74,8 @@ WorkbenchPage {
                 text: page.t("加载示例")
                 onClicked: page.openJournal("", true)
             }
+            WorkbenchButton {objectName:"openPreviousAudit";text:"上一模拟会话";onClicked:page.openJournal("","previous")}
+            WorkbenchButton {objectName:"openSavedAudit";text:"最近模拟会话";onClicked:page.openJournal("","saved")}
             WorkbenchButton {
                 text: page.t("打开日志文件")
                 onClicked: dialog.open()

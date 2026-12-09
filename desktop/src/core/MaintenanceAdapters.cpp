@@ -25,7 +25,7 @@ QVariantMap programFixture(const QByteArray &bytes,const ProbeRun &run){
 QVariantMap receiveWith(const ClassicCanFrame &f,const CanInject &receive){
     if(!receive||f.id>(f.extended?0x1fffffffU:0x7ffU)||!f.bitrate||f.bitrate>1000000||f.bytes.size()>8)return err("invalid-classic-can-data");
     auto r=receive(f);if(r.value("ok").toBool()){
-        r["id"]=f.id;r["extended"]=f.extended;r["bitrate"]=f.bitrate;r["payload"]=QString::fromLatin1(f.bytes.toHex().toUpper());r["adapter"]="virtual-zlg";}
+        r["id"]=f.id;r["extended"]=f.extended;r["bitrate"]=f.bitrate;r["payload"]=QString::fromLatin1(f.bytes.toHex().toUpper());if(!r.contains("adapter"))r["adapter"]="classic-can";}
     return r;
 }
 bool TelnetDecoder::feed(const QByteArray &chunk){

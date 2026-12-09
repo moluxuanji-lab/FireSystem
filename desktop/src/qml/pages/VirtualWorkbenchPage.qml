@@ -21,6 +21,8 @@ WorkbenchPage {
         const r=service.virtualAction(verb,data||{})
         rejected=!r.ok
         latest=r.ok?(r.lines?r.lines.join("\n"):r.readbackSha256?"读回 SHA-256："+r.readbackSha256:"完成"):String(r.error)
+        if(r.error==="project-accepted-readback-unconfirmed")latest="模拟控制器已确认收下工程，但读回未核实；请重新连接后先读取状态，不要重复提交。"
+        if(r.journalSaved===false)latest+=" · 审计未保存："+r.journalError
         return r
     }
     function mode(){return ["ok","failure","timeout","missing","cancel","unplug"][outcome.currentIndex]||"ok"}
@@ -103,12 +105,17 @@ WorkbenchPage {
             Text {text:"数据（0–8 字节）";color:WorkbenchStyle.ink}
             FluTextBox {id:data;Layout.fillWidth:true;text:"01 02";maximumLength:23}
         }
-        WorkbenchButton {objectName:"benchCan";text:"注入虚拟 CAN 帧";disabled:!page.online;onClicked:{
+        Flow {Layout.fillWidth:true;spacing:6
+            WorkbenchButton {objectName:"benchCanList";text:"列出模拟接口";disabled:!page.online;onClicked:page.run("can-list",{outcome:page.mode()})}
+            WorkbenchButton {objectName:"benchCanOpen";text:page.bench.canChannelOpen?"关闭 CAN0":"打开模拟 CAN0";disabled:!page.online;onClicked:page.run(page.bench.canChannelOpen?"can-close":"can-open",{bitrate:rate.model[rate.currentIndex],outcome:page.mode()})}
+        }
+        Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;text:page.bench.canChannelOpen?"CAN0 · 已开启 · "+page.bench.canRate+" bit/s":"虚拟 CAN0 已关闭 · 未装载真实驱动"}
+        WorkbenchButton {objectName:"benchCan";text:"注入虚拟 CAN 帧";disabled:!page.online||!page.bench.canChannelOpen;onClicked:{
             if(!/^[0-9a-fA-F]{1,8}$/.test(canId.text)){page.rejected=true;page.latest="ID 须为十六进制";return}
             page.run("can",{id:parseInt(canId.text,16),extended:canType.currentIndex===1,payload:data.text,bitrate:rate.model[rate.currentIndex],outcome:page.mode()})
         }}
         Receipt {}
-        WorkbenchButton {text:"从控制器读回最后接收帧";disabled:!page.online;onClicked:page.run("can-last")}
+        WorkbenchButton {text:"从控制器读回最后接收帧";disabled:!page.online||!page.bench.canChannelOpen;onClicked:page.run("can-last")}
         Text {text:"RS-485 对端帧格式";color:WorkbenchStyle.ink;font.weight:Font.DemiBold}
         Flow {Layout.fillWidth:true;spacing:8
             WorkbenchComboBox {id:baud;model:[9600,19200,38400,57600,115200]}
@@ -116,6 +123,11 @@ WorkbenchPage {
             WorkbenchComboBox {id:parity;model:["无校验","奇校验","偶校验"]}
             WorkbenchComboBox {id:stops;model:[1,2]}
             WorkbenchButton {objectName:"benchSerial";text:"检查帧格式";disabled:!page.online;onClicked:page.run("serial",{baud:baud.model[baud.currentIndex],bits:bits.model[bits.currentIndex],parity:parity.currentIndex,stop:stops.model[stops.currentIndex],outcome:page.mode()})}
+        }
+        RowLayout {Layout.fillWidth:true
+            FluSpinBox {id:addr485;objectName:"benchSerialAddr";from:1;to:247;value:1;editable:true}
+            FluTextBox {id:data485;objectName:"benchSerialData";Layout.fillWidth:true;placeholderText:"串口模拟载荷（十六进制）";maximumLength:95}
+            WorkbenchButton {objectName:"benchSerialFrame";text:"注入串口载荷";disabled:!page.online;onClicked:page.run("serial-frame",{baud:baud.model[baud.currentIndex],bits:bits.model[bits.currentIndex],parity:parity.currentIndex,stop:stops.model[stops.currentIndex],address:addr485.value,payload:data485.text,outcome:page.mode()})}
         }
     }
     SectionCard {

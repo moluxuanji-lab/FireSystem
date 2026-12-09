@@ -12,7 +12,7 @@ namespace {
 struct Graph {
     fsp_program p{};
     int scanMs=0;
-    QStringList ins, inputPins, outs, outputPins, flags, nodes, actions, annotations;
+    QStringList ins, inputPins, outs, outputPins, flags, nodes, actions, annotations, notes;std::array<quint8,FSP_ACTIONS> capture{};
     std::array<int,FSP_INPUTS> ttl{};
     std::array<bool,FSP_INPUTS> binary{};
 };
@@ -90,7 +90,12 @@ QString parse(const QJsonObject &d,Graph &g) {
         int target=0,ms=0; fsp_action_op opcode=FSP_ALARM;bool ok=false;QString annotation;
         if(op=="alarm"||op=="log"){
             opcode=op=="alarm"?FSP_ALARM:FSP_CUSTOM_LOG;annotation=a["code"].toString();
-            ok=exact(a,{"id","op","when","code"})&&eventCode(annotation) &&
+            auto base=a;if(op=="log"){base.remove("text");base.remove("capture");}
+            const QString text=a["text"].toString();
+            if((a.contains("text")&&(!a["text"].isString()||text.isEmpty()||text.toUtf8().size()>FSP_SYMBOL_LEN))||
+               std::any_of(text.cbegin(),text.cend(),[](QChar c){return c.unicode()<32||c.unicode()==127;}))return bad("actions.note",i);
+            if(a.contains("capture")){const int in=g.ins.indexOf(a["capture"].toString());if(in<0)return bad("actions.capture",i);g.capture[i]=in+1;}
+            ok=exact(base,{"id","op","when","code"})&&eventCode(annotation) &&
                 (op=="log"?annotation.startsWith("USER.")&&annotation.size()>5:!annotation.startsWith("USER."));
         }else if(op=="stop"){
             opcode=FSP_STOP;target=g.outs.indexOf(a["output"].toString());ok=exact(a,{"id","op","when","output"});
@@ -102,7 +107,7 @@ QString parse(const QJsonObject &d,Graph &g) {
             ok=exact(a,{"id","op","when","flag"});
         }
         if(!ok||when<0||target<0||!appendId(g.actions,a["id"]))return bad("actions",i);
-        g.annotations<<annotation;g.p.act[i]={uint8_t(opcode),uint8_t(when),uint8_t(target),uint32_t(ms)};
+        g.notes<<a["text"].toString();g.annotations<<annotation;g.p.act[i]={uint8_t(opcode),uint8_t(when),uint8_t(target),uint32_t(ms)};
     }
     g.p.inputs=g.ins.size();g.p.outputs=g.outs.size();g.p.flags=g.flags.size();g.p.nodes=g.nodes.size();g.p.actions=g.actions.size();
     return fsp_valid(&g.p)?QString():bad("graph.bounds");
@@ -113,6 +118,7 @@ QByteArray image(const Graph &g) {
     for(int i=0;i<g.ins.size();++i)qstrncpy(p.input_pin[i],g.inputPins[i].toLatin1().constData(),FSP_SYMBOL_LEN+1);
     for(int i=0;i<g.outs.size();++i)qstrncpy(p.output_pin[i],g.outputPins[i].toLatin1().constData(),FSP_SYMBOL_LEN+1);
     for(int i=0;i<g.actions.size();++i)qstrncpy(p.annotation[i],g.annotations[i].toLatin1().constData(),FSP_SYMBOL_LEN+1);
+    for(int i=0;i<g.actions.size();++i){p.capture[i]=g.capture[i];qstrncpy(p.note[i],g.notes[i].toUtf8().constData(),FSP_SYMBOL_LEN+1);}
     QByteArray bytes(FSP_IMAGE_LIMIT,0);const auto n=fsp_encode(&p,reinterpret_cast<uint8_t *>(bytes.data()),bytes.size());
     bytes.resize(n);return bytes;
 }
@@ -164,6 +170,11 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
             const auto hit=e.data[j];const int k=hit.index;
             if(hit.expired){log(now,"info","workflow","PULSE_FINISHED",{{"output",g.outs[k]},{"physical",g.outputPins[k]}});continue;}
             const auto a=g.p.act[k];QJsonObject fields{{"action",g.actions[k]},{"condition",g.nodes[a.when]}};
+            if(a.op==FSP_CUSTOM_LOG){
+                if(!g.notes[k].isEmpty())fields["text"]=g.notes[k];
+                if(g.capture[k]){const int idx=g.capture[k]-1;fields["input"]=g.ins[idx];fields["physical"]=g.inputPins[idx];
+                    fields["valid"]=device.samples[idx].valid;if(device.samples[idx].valid)fields["value"]=device.samples[idx].value;}
+            }
             if(a.op==FSP_ALARM||a.op==FSP_CUSTOM_LOG) log(now,a.op==FSP_ALARM?"warning":"info",
                 a.op==FSP_ALARM?"workflow":"user-rule",g.annotations[k],fields);
             else if(a.op==FSP_STOP){

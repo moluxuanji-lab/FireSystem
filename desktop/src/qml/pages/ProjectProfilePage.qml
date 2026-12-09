@@ -13,21 +13,24 @@ WorkbenchPage {
     readonly property var i18n: service ? service.i18n : null
     property string messageKey: ""
     property bool bad: false
+    property var bindings: []
     property int owningEpoch: -1
     readonly property var controls: [projectId,projectName,mode,ip,mask,gateway,canRate,allowIds,baud,bits,parity,stops]
     function raw(){return controls.map(c=>c.currentIndex!==undefined?c.currentIndex:c.text)}
     function restoreDraft(){
         if(!service)return
         fill(service.activeOfflineProject);owningEpoch=service.draftEpoch
-        const x=service.uiDraft("project").values
+        const draft=service.uiDraft("project");if(draft.bindings!==undefined)bindings=draft.bindings
+        const x=draft.values
         if(!x||x.length!==controls.length)return
         for(let i=0;i<x.length;i++){const c=controls[i];if(c.currentIndex!==undefined)c.currentIndex=x[i];else c.text=x[i]}
     }
-    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("project",owningEpoch,{values:raw()})
+    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("project",owningEpoch,{values:raw(),bindings:bindings})
     function t(k) { return i18n ? i18n.t(k, i18n.revision) : k }
     function setMessage(ok, key) { bad = !ok; messageKey = key }
     function fill(p) {
         if (!p || !p.ethernet) return
+        bindings=p.rxMap || [];
         projectId.text = p.projectId; projectName.text = p.name
         mode.currentIndex = p.ethernet.mode === "dhcp" ? 0 : 1
         ip.text = p.ethernet.address || ""; mask.text = p.ethernet.mask || ""; gateway.text = p.ethernet.gateway || ""
@@ -48,12 +51,14 @@ WorkbenchPage {
             }
         }
         const current = service.activeOfflineProject
-        return {format:"firesystem.offline-project",version:1,projectId:projectId.text,name:projectName.text,
+        const out={format:"firesystem.offline-project",version:1,projectId:projectId.text,name:projectName.text,
                 ethernet:mode.currentIndex === 0 ? {mode:"dhcp"} :
                     {mode:"static",address:ip.text.trim(),mask:mask.text.trim(),gateway:gateway.text.trim()},
                 can:{bitrate:canRate.model[canRate.currentIndex],allow:allow},
                 rs485:{baud:baud.model[baud.currentIndex],dataBits:bits.model[bits.currentIndex],
                     parity:parity.currentText,stopBits:stops.model[stops.currentIndex]},workflow:current.workflow}
+        if(bindings.length)out.rxMap=bindings
+        return out
     }
     function applyForm() {
         const p=readForm()
@@ -152,4 +157,33 @@ WorkbenchPage {
             WorkbenchComboBox { id:stops;model:[1,2] }
         }
     }
+    SectionCard {
+        Layout.fillWidth:true;title:"接收数据 → 流程输入（模拟）"
+        Text { Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted
+            text:"把通过接收列表的 CAN 帧或串口模拟载荷中的字段接到逻辑输入。偏移从 0 开始；不匹配或截断的数据不会刷新读数。" }
+        GridLayout {Layout.fillWidth:true;columns:2
+            Text {text:"来源";color:WorkbenchStyle.ink}
+            WorkbenchComboBox {id:bus;objectName:"bindingBus";Layout.fillWidth:true;model:["标准 CAN","扩展 CAN","RS-485 模拟载荷"]}
+            Text {text:"帧 ID / 站号（十进制）";color:WorkbenchStyle.ink}
+            FluTextBox {id:key;objectName:"bindingAddress";Layout.fillWidth:true;text:"801";maximumLength:9}
+            Text {text:"首字节偏移";color:WorkbenchStyle.ink}
+            FluSpinBox {id:bytePos;objectName:"bindingOffset";from:0;to:bus.currentIndex===2?31:7;editable:true}
+            Text {text:"字段格式";color:WorkbenchStyle.ink}
+            WorkbenchComboBox {id:codec;objectName:"bindingCodec";Layout.fillWidth:true;model:["u8","i16le","bit0","bit1","bit2","bit3","bit4","bit5","bit6","bit7"]}
+            Text {text:"目标逻辑输入";color:WorkbenchStyle.ink}
+            WorkbenchComboBox {id:logical;objectName:"bindingInput";Layout.fillWidth:true;model:page.service&&page.service.activeOfflineProject.workflow&&page.service.activeOfflineProject.workflow.inputs?page.service.activeOfflineProject.workflow.inputs.map(r=>r.id):[]}
+        }
+        WorkbenchButton {objectName:"bindingAdd";text:"添加／替换该输入映射";disabled:logical.currentIndex<0;onClicked:{
+            if(!/^[0-9]{1,9}$/.test(key.text)){page.setMessage(false,"帧 ID 或串口站号无效");return}
+            const b={source:["std","ext","rs485"][bus.currentIndex],id:Number(key.text),offset:bytePos.value,codec:codec.currentText,input:logical.currentText}
+            page.bindings=page.bindings.filter(r=>r.input!==b.input).concat([b])
+        }}
+        Repeater {model:page.bindings;delegate:RowLayout {
+            required property var modelData
+            Layout.fillWidth:true
+            Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.ink;text:modelData.source+" "+modelData.id+" ["+modelData.offset+", "+modelData.codec+"] → "+modelData.input}
+            WorkbenchButton {text:"移除";onClicked:page.bindings=page.bindings.filter(r=>r.input!==modelData.input)}
+        }}
+    }
+
 }

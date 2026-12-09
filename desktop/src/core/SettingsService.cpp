@@ -34,6 +34,7 @@ SettingsService::SettingsService(const QString &storageDir, int pbkdf2Rounds, QO
 
     QString initErr;
     m_accounts.initialize(&initErr);
+    m_virtualBench.setOfflineStore(storageDir);
 
     m_currentPage = accessLanding();
 }
@@ -252,7 +253,21 @@ QString allowedLocalPath(const QUrl &url)
 QVariantMap SettingsService::virtualAction(const QString &op,const QVariantMap &args)
 {
     if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
-    const auto r=m_virtualBench.perform(op,args,QJsonObject::fromVariantMap(activeOfflineProject()));emit virtualBenchChanged();return r;
+    const QDir dir(m_storageDir);
+    const QString path=dir.filePath("virtual-session.simlog.json");
+    QString error;
+    const bool fresh=m_virtualBench.snapshot().value("events").toList().isEmpty();
+    bool preserved=true;
+    if(fresh) m_priorAuditPending=QFileInfo::exists(path);
+    if(m_priorAuditPending){
+        const auto last=readJsonFile(path,&error);
+        preserved=last.has_value() && writeJsonFile(dir.filePath("virtual-previous.simlog.json"),*last,&error);
+        if(preserved)m_priorAuditPending=false;
+    }
+    auto r=m_virtualBench.perform(op,args,QJsonObject::fromVariantMap(activeOfflineProject()));
+    const bool archived=preserved && writeJsonFile(path,m_virtualBench.journal(),&error);
+    r["journalSaved"]=archived;if(!archived)r["journalError"]=error;
+    emit virtualBenchChanged();return r;
 }
 void SettingsService::keepUiDraft(const QString &page,int epoch,const QVariantMap &fields)
 {
@@ -385,6 +400,12 @@ QVariantMap SettingsService::exportWorkflowJournal(const QUrl &url, const QVaria
     if (!writeJsonFile(path, QJsonObject::fromVariantMap(result.value("journal").toMap()), &reason))
         return {{"ok", false}, {"error", reason}};
     return {{"ok", true}};
+}
+
+QVariantMap SettingsService::savedSimulationJournal(bool previous) const{
+    if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    auto r=SimulationJournal::read(QDir(m_storageDir).filePath(previous?"virtual-previous.simlog.json":"virtual-session.simlog.json"));
+    if(r["ok"].toBool())r["origin"]=previous?QStringLiteral("上一模拟会话"):QStringLiteral("最近一次模拟会话");return r;
 }
 
 QVariantMap SettingsService::exampleSimulationJournal() const
@@ -613,7 +634,8 @@ bool SettingsService::writeJsonFile(const QString &fileUrlOrPath, const QJsonObj
         if (errorOut) *errorOut = QStringLiteral("无法写入文件，请检查路径权限。");
         return false;
     }
-    saveFile.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+    const auto bytes=QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    if(saveFile.write(bytes)!=bytes.size()){saveFile.cancelWriting();if(errorOut)*errorOut=QStringLiteral("无法完整写入文件");return false;}
     if (!saveFile.commit()) {
         if (errorOut) *errorOut = QStringLiteral("无法写入文件，请检查路径权限。");
         return false;

@@ -1,6 +1,7 @@
 #include "OfflineProject.h"
 #include "WorkflowPreview.h"
 #include "GraphPreview.h"
+#include "ProjectBindings.h"
 
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -80,7 +81,8 @@ QJsonObject defaults() {
 
 QString error(const QJsonObject &p) {
     static const QRegularExpression id(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}\\z"));
-    if(!exact(p,{"format","version","projectId","name","workflow","ethernet","can","rs485"}) ||
+    QJsonObject base=p;base.remove("rxMap");
+    if(!exact(base,{"format","version","projectId","name","workflow","ethernet","can","rs485"}) ||
        p["format"]!=QJsonValue("firesystem.offline-project") || p["version"].toDouble(-1)!=1.0 ||
        !id.match(p["projectId"].toString()).hasMatch() || p["name"].toString().trimmed().isEmpty() ||
        p["name"].toString().size()>64) return QStringLiteral("离线工程格式或标识无效");
@@ -91,6 +93,7 @@ QString error(const QJsonObject &p) {
     if(w["format"]==QJsonValue("firesystem.scan-graph")){
         const auto at=GraphPreview::error(w);if(!at.isEmpty())return QStringLiteral("流程图无效")+": "+at;
     }else if(!WorkflowPreview::validDraft(w))return QStringLiteral("流程草案无效");
+    fsc_config c{};if(!compileBindings(p,c))return QStringLiteral("接收帧映射无效、引用不存在或 ID 被过滤");
     return {};
 }
 

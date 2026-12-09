@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QUrl>
 #include <QJsonDocument>
+#include <QJsonArray>
 using namespace FireSystem;
 class WorkbenchTest : public QObject{
     Q_OBJECT
@@ -24,15 +25,42 @@ private slots:
         QVERIFY(ok(call("restart-sim")));QVERIFY(ok(call("status")));
         QVERIFY(ok(call("disconnect")));QVERIFY(!b.snapshot()["connected"].toBool());QVERIFY(b.snapshot()["identity"].toMap().isEmpty());
     }
+    void simulatedNonvolatileAcrossProcesses(){
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QString hash;
+        { VirtualWorkbench b;b.setOfflineStore(dir.path());QVERIFY(ok(b.perform("start",{},p)));QVERIFY(ok(b.perform("install",{},p)));
+          hash=b.snapshot()["targetDigest"].toString();QVERIFY(ok(b.perform("disconnect",{},p)));
+          const auto records=b.journal()["records"].toArray();QVERIFY(records.size()>=3); }
+        { VirtualWorkbench b;b.setOfflineStore(dir.path());const auto r=b.perform("start",{},p);QVERIFY(ok(r));QVERIFY(r["restored"].toBool());
+          QCOMPARE(b.snapshot()["targetDigest"].toString(),hash);QVERIFY(ok(b.perform("status",{},p))); }
+        QFile file(dir.filePath("virtual-controller.fsc"));QVERIFY(file.open(QIODevice::WriteOnly|QIODevice::Truncate));file.write("truncated");file.close();
+        { VirtualWorkbench b;b.setOfflineStore(dir.path());const auto r=b.perform("start",{},p);QVERIFY(!ok(r));QVERIFY(b.snapshot()["targetDigest"].toString().isEmpty()); }
+    }
+    void ackWithoutReadbackIsNotSuccess(){
+        VirtualWorkbench b;auto call=[&](QString op,QVariantMap a={}){return b.perform(op,a,p);};
+        QVERIFY(ok(call("start")));const auto accepted=call("install");QVERIFY(accepted["verified"].toBool());
+        const auto lost=call("install",{{"outcome","lost-readback"}});
+        QVERIFY(!ok(lost));QVERIFY(lost["accepted"].toBool());QVERIFY(!lost["verified"].toBool());
+        const auto failed=b.journal()["records"].toArray().last().toObject()["fields"].toObject();
+        QCOMPARE(failed["attemptedProject"].toString(),QString("demo-a"));QCOMPARE(failed["attemptedDigest"].toString().size(),64);
+        QVERIFY(failed["accepted"].toBool());QVERIFY(!failed["verified"].toBool());QVERIFY(failed["target"].toString().isEmpty());
+        const auto snap=b.snapshot();QVERIFY(!snap["connected"].toBool());QVERIFY(snap["targetDigest"].toString().isEmpty());
+        QVERIFY(snap["inputMap"].toList().isEmpty());QVERIFY(ok(call("start")));QVERIFY(ok(call("install")));
+    }
     void tools(){
         VirtualWorkbench b;auto call=[&](QString op,QVariantMap a={}){return b.perform(op,a,p);};
         QVERIFY(ok(call("start")));QVERIFY(ok(call("install")));
         QVariantMap frame{{"id",291},{"bitrate",250000},{"payload","01 aa"}};
+        QVERIFY(!ok(call("can",frame)));QCOMPARE(call("can-list")["devices"].toList().size(),1);
+        QVERIFY(!ok(call("can-open",{{"channel",2},{"bitrate",250000}})));
+        QVERIFY(ok(call("can-open",{{"bitrate",250000}})));
+        QVERIFY(!ok(call("can-open",{{"bitrate",250000}})));
         auto r=call("can",frame);QVERIFY(ok(r));QVERIFY(r["accepted"].toBool());QCOMPARE(r["payload"].toString(),"01AA");
         const auto last=call("can-last");QVERIFY(ok(last));QVERIFY(last["lines"].toStringList().join(" ").contains("length=2 payload=01AA"));
         frame["extended"]=true;QVERIFY(!call("can",frame)["accepted"].toBool());frame["extended"]=false;QCOMPARE(call("can-last"),last);
         frame["payload"]="0F AA 34 78 90 12 34 56 78";QVERIFY(!ok(call("can",frame)));frame["payload"]="00";
         frame["outcome"]="timeout";QVERIFY(!ok(call("can",frame)));frame["outcome"]="failure";QVERIFY(!ok(call("can",frame)));
+        QVERIFY(ok(call("can-close")));QVERIFY(!ok(call("can-last")));QVERIFY(ok(call("can-open",{{"bitrate",250000}})));
         QVERIFY(ok(call("terminal",{{"line","id"}})));QVERIFY(!ok(call("terminal",{{"line","id;untrusted"}})));
         QVERIFY(!ok(call("terminal",{{"line","id"},{"outcome","timeout"}})));QVERIFY(!ok(call("terminal",{{"line","id"},{"outcome","failure"}})));
         auto first=call("program",{{"fixture",true}});QVERIFY(ok(first));QVERIFY(first["readbackSha256"].toString().size()==64);

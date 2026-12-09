@@ -88,9 +88,9 @@ target_compile_definitions(tst_virtual_workbench PRIVATE PROJECT_FIXTURES="${CMA
 target_link_libraries(tst_virtual_workbench PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_virtual_workbench COMMAND tst_virtual_workbench -o -,txt)
 foreach(t tst_virtual_workbench tst_settings_ui)
-    add_dependencies(${t} FireSystemVirtualController)
+    add_dependencies(${t} FireSystemVirtualController FireSystemVirtualProbe)
     add_custom_command(TARGET ${t} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualController> $<TARGET_FILE_DIR:${t}>)
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualController> $<TARGET_FILE:FireSystemVirtualProbe> $<TARGET_FILE_DIR:${t}>)
 endforeach()
 
 add_executable(tst_device_identity ../../common/preview/test_identity.c ../../common/preview/identity.c)
@@ -103,3 +103,23 @@ add_test(NAME tst_device_identity COMMAND tst_device_identity)
 add_executable(tst_maintenance_adapters tst_maintenance_adapters.cpp)
 target_link_libraries(tst_maintenance_adapters PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_maintenance_adapters COMMAND tst_maintenance_adapters -o -,txt)
+
+# Dedicated cold reader cannot see the first Qt process' memory or temporary
+# settings. File input is authored in the production graph and parameter pages.
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME tst_gui_project_cold_restart COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_cold_projects.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(tst_transport_clients tst_transport_clients.cpp)
+target_link_libraries(tst_transport_clients PRIVATE FireSystemCore Qt6::Test)
+add_dependencies(tst_transport_clients FireSystemVirtualProbe)
+add_test(NAME tst_transport_clients COMMAND ${CMAKE_COMMAND} -E env "FIRESYSTEM_FAKE_COMMANDER=$<TARGET_FILE:FireSystemVirtualProbe>" $<TARGET_FILE:tst_transport_clients> -o -,txt)
+
+add_library(fake_vci SHARED vci_fixture/fixture.cpp)
+target_link_libraries(fake_vci PRIVATE Qt6::Core)
+add_executable(tst_vci_binding tst_vci_binding.cpp ../integrations/ZlgControlCan.cpp)
+target_compile_definitions(tst_vci_binding PRIVATE FIRESYSTEM_VCI_FIXTURE)
+target_include_directories(tst_vci_binding PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vci_fixture")
+target_link_libraries(tst_vci_binding PRIVATE FireSystemCore Qt6::Test)
+add_dependencies(tst_vci_binding fake_vci)
+add_test(NAME tst_vci_binding COMMAND ${CMAKE_COMMAND} -E env "FIRESYSTEM_FAKE_VCI=$<TARGET_FILE:fake_vci>" $<TARGET_FILE:tst_vci_binding> -o -,txt)

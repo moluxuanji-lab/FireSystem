@@ -41,6 +41,24 @@ TestCase {
         tryCompare(win.service, "unlocked", true)
     }
 
+    function test_two_separate_simulation_audits(){
+        const svc=SettingsTestFactory.createService()
+        const win=createTemporaryObject(mainComp,root,{service:svc})
+        activateLicenseViaUi(win)
+        verify(svc.virtualAction("start",{}).ok)
+        verify(svc.virtualAction("install",{}).ok)
+        const first=svc.savedSimulationJournal(false)
+        verify(first.ok);compare(first.records.length,2)
+        svc.signOut();verify(!svc.savedSimulationJournal(false).ok)
+        activateLicenseViaUi(win)
+        verify(svc.virtualAction("start",{}).ok)
+        const old=svc.savedSimulationJournal(true), current=svc.savedSimulationJournal(false)
+        verify(old.ok);compare(old.records,first.records)
+        compare(current.records.length,1);compare(current.records[0].event,"start")
+        svc.navigateTo("logs");const page=findChild(win.contentItem,"pageLoader").item
+        findChild(page,"openPreviousAudit").clicked();compare(page.records,first.records)
+    }
+
     function test_locked_vs_unlocked_gating() {
         const svc = SettingsTestFactory.createService()
         const win = createTemporaryObject(mainComp, root, { service: svc })
@@ -426,7 +444,7 @@ TestCase {
         svc.navigateTo("upgrade");button("benchProgram");const hash=svc.virtualBench.firmwareSha256;compare(hash.length,64)
         findChild(loader.item,"benchOutcome").currentIndex=2;button("benchProgram");verify(loader.item.rejected);compare(svc.virtualBench.firmwareSha256,hash)
         svc.navigateTo("protocol");compare(findChild(loader.item,"benchOutcome").currentIndex,0)
-        button("benchCan");verify(!loader.item.rejected);button("benchSerial")
+        button("benchCanList");button("benchCanOpen");button("benchCan");verify(!loader.item.rejected);button("benchSerial")
         svc.navigateTo("terminal");findChild(loader.item,"benchTerminalLine").text="id";button("benchTerminalSend");verify(loader.item.latest.indexOf("uid=unavailable")>=0)
         findChild(loader.item,"benchTerminalLine").text="unrecognized";button("benchTerminalSend");verify(loader.item.rejected)
         button("benchConnect");verify(!svc.virtualBench.connected)
@@ -470,6 +488,53 @@ TestCase {
             const value=svc.activeOfflineProject
             if(evidence)verify(svc.exportOfflineProject("file://"+evidence+"/mutation-"+a[0]+".json",value).ok)
         }
+    }
+    function test_bus_mapping_gui_drives_virtual_rules(){
+        const svc=SettingsTestFactory.createService(),win=createTemporaryObject(mainComp,root,{service:svc});activateLicenseViaUi(win)
+        const loader=findChild(win.contentItem,"pageLoader");svc.navigateTo("config");const form=loader.item
+        findChild(form,"projectTemplate").currentIndex=1;findChild(form,"applyTemplate").clicked()
+        function binding(bus,address,offset,codec,input){
+            findChild(form,"bindingBus").currentIndex=bus;findChild(form,"bindingAddress").text=String(address)
+            findChild(form,"bindingOffset").value=offset
+            for(const pair of [["bindingCodec",codec],["bindingInput",input]]){
+                const box=findChild(form,pair[0]),i=box.model.indexOf(pair[1]);verify(i>=0);box.currentIndex=i
+            }
+            findChild(form,"bindingAdd").clicked()
+        }
+        binding(0,801,0,"u8","smokeA");binding(0,801,1,"bit0","cancel")
+        binding(2,9,0,"i16le","heatA");binding(1,419386085,0,"bit0","zoneB")
+        verify(form.applyForm(),form.messageKey);compare(svc.activeOfflineProject.rxMap.length,4)
+        svc.navigateTo("workflow");const edit=loader.item
+        const logIndex=edit.graph.actions.findIndex(a=>a.code==="USER.ZONE_A_CONTEXT")
+        verify(logIndex>=0);edit.select("actions",logIndex);findChild(edit,"graphLogText").text="双区联合确认"
+        const cap=findChild(edit,"graphLogCapture");cap.currentIndex=cap.model.indexOf("heatA");verify(cap.currentIndex>0)
+        findChild(edit,"graphUpdate").clicked();verify(edit.applyGraph(),edit.notice)
+        svc.navigateTo("config")
+        if(SettingsTestFactory.evidenceDir())verify(svc.exportOfflineProject(SettingsTestFactory.evidenceFile("gui-bus-bound.json"),loader.item.readForm()).ok)
+        svc.navigateTo("protocol");const q=loader.item
+        findChild(q,"benchConnect").clicked();findChild(q,"benchInstall").clicked();verify(!q.rejected,q.latest)
+        verify(q.run("can-open",{bitrate:500000}).ok)
+        const incomplete=q.run("can",{id:801,bitrate:500000,payload:"05"});verify(!incomplete.ok)
+        const both=q.run("can",{id:801,bitrate:500000,payload:"0500"});verify(both.ok);verify(both.lines.indexOf("MAPPED inputs=2")>=0)
+        const serial=q.run("serial-frame",{baud:115200,bits:8,parity:0,stop:1,address:9,payload:"2D00"});verify(serial.ok);verify(serial.lines.indexOf("MAPPED inputs=1")>=0)
+        const step=q.run("run",{scans:1});verify(step.ok);verify(step.lines.indexOf("ALARM code=ZONE.A.JOINT")>=0)
+        verify(step.lines.indexOf("CUSTOM code=USER.ZONE_A_CONTEXT")>=0)
+        // Variant W: SAME mapping UI; a synthetic CAN byte is the BMS sample,
+        // an addressed serial bit-field supplies feedback. Not the W field protocol.
+        svc.navigateTo("config"); const wf=loader.item
+        findChild(wf,"projectTemplate").currentIndex=0;findChild(wf,"applyTemplate").clicked()
+        function wb(source,id,offset,codec,logical) {
+            findChild(wf,"bindingBus").currentIndex=source;findChild(wf,"bindingAddress").text=String(id);findChild(wf,"bindingOffset").value=offset
+            for(const set of [["bindingCodec",codec],["bindingInput",logical]]){
+                const c=findChild(wf,set[0]),i=c.model.indexOf(set[1]);verify(i>=0);c.currentIndex=i
+            }
+            findChild(wf,"bindingAdd").clicked()
+        }
+        wb(0,801,0,"u8","bms")
+        const feedback=["lowA","lowB","actA","actB","faultA","faultB","borrow","manual"]
+        for(let i=0;i<feedback.length;i++)wb(2,9,0,"bit"+i,feedback[i])
+        verify(wf.applyForm(),wf.messageKey);compare(svc.activeOfflineProject.rxMap.length,9)
+        if(SettingsTestFactory.evidenceDir())verify(svc.exportOfflineProject(SettingsTestFactory.evidenceFile("gui-w-bus-bound.json"),wf.readForm()).ok)
     }
     function test_build_two_graphs_from_empty_controls() {
         const svc=SettingsTestFactory.createService()

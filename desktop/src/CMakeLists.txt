@@ -5,6 +5,10 @@ set(APP_TARGET ${PROJECT_NAME}App)
 qt_add_library(${CORE_TARGET} STATIC
     core/I18nCatalog.h
     core/I18nCatalog.cpp
+    core/TransportClients.h
+    core/TransportClients.cpp
+    core/VciCanPort.h
+    core/VciCanPort.cpp
     core/MaintenanceAdapters.h
     core/MaintenanceAdapters.cpp
     core/VirtualWorkbench.h
@@ -179,14 +183,26 @@ install(SCRIPT ${deploy_script} COMPONENT App)
 # Local stdio-only companion; it links exactly the controller graph, image,
 # simulated links and protocol shared with the Zephyr native simulator.
 set(VIRTUAL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/app/src")
-add_executable(FireSystemVirtualController "${VIRTUAL_SOURCES}/standalone_sim.c" "${VIRTUAL_SOURCES}/board_identity.c" ../../common/preview/identity.c "${VIRTUAL_SOURCES}/sim_endpoint.c"
+add_executable(FireSystemVirtualController sim/controller_store.cpp "${VIRTUAL_SOURCES}/board_identity.c" ../../common/preview/identity.c "${VIRTUAL_SOURCES}/sim_endpoint.c"
     ../../common/preview/scan.c ../../common/preview/image.c ../../common/preview/link.c)
-target_include_directories(FireSystemVirtualController PRIVATE ../../common/preview)
-set_target_properties(FireSystemVirtualController PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-add_dependencies(${APP_TARGET} FireSystemVirtualController)
+target_include_directories(FireSystemVirtualController PRIVATE ../../common/preview "${VIRTUAL_SOURCES}")
+target_link_libraries(FireSystemVirtualController PRIVATE Qt6::Core)
+add_executable(FireSystemVirtualProbe sim/virtual_probe.cpp)
+target_link_libraries(FireSystemVirtualProbe PRIVATE Qt6::Core)
+set_target_properties(FireSystemVirtualController FireSystemVirtualProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_dependencies(${APP_TARGET} FireSystemVirtualController FireSystemVirtualProbe)
 if(APPLE)
     add_custom_command(TARGET ${APP_TARGET} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualController> $<TARGET_FILE_DIR:${APP_TARGET}>)
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualController> $<TARGET_FILE:FireSystemVirtualProbe> $<TARGET_FILE_DIR:${APP_TARGET}>)
 else()
-    install(TARGETS FireSystemVirtualController RUNTIME DESTINATION ${APP_INSTALL_BINDIR} COMPONENT App)
+    install(TARGETS FireSystemVirtualController FireSystemVirtualProbe RUNTIME DESTINATION ${APP_INSTALL_BINDIR} COMPONENT App)
+endif()
+
+# Source-only optional SDK type check. Do not enable or register physical
+# transports in the workstation simulator.
+set(FIRESYSTEM_VCI_HEADERS "" CACHE PATH "Operator-supplied directory containing classic ZLG ControlCAN.h")
+if(WIN32 AND FIRESYSTEM_VCI_HEADERS)
+    add_library(FireSystemVciSdkCheck OBJECT ../integrations/ZlgControlCan.cpp)
+    target_include_directories(FireSystemVciSdkCheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${FIRESYSTEM_VCI_HEADERS}")
+    target_link_libraries(FireSystemVciSdkCheck PRIVATE Qt6::Core)
 endif()

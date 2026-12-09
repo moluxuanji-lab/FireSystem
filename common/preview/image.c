@@ -28,6 +28,19 @@ static bool take_sym(char *s,const uint8_t *b,size_t *o,size_t end){
     const size_t n=b[(*o)++];if(n>FSP_SYMBOL_LEN||n>end-*o||memchr(b+*o,0,n))return false;
     memcpy(s,b+*o,n);s[n]=0;*o+=n;return true;
 }
+// Bounded plain UTF-8 annotation: no control bytes, invalid, surrogate, or
+// overlong encodings. Never executed or used to drive a rule.
+static bool valid_note(const char *s){
+    size_t len=sym_len(s);if(len>FSP_SYMBOL_LEN)return false;
+    for(size_t i=0;i<len;){
+        unsigned b=(unsigned char)s[i++];if(b<0x80){if(b<0x20||b==0x7f)return false;continue;}
+        unsigned need=b>=0xc2&&b<=0xdf?1:b>=0xe0&&b<=0xef?2:b>=0xf0&&b<=0xf4?3:0;
+        if(!need||need>len-i)return false;
+        unsigned second=(unsigned char)s[i];
+        if((b==0xe0&&second<0xa0)||(b==0xed&&second>=0xa0)||(b==0xf0&&second<0x90)||(b==0xf4&&second>=0x90))return false;
+        while(need--){unsigned c=(unsigned char)s[i++];if((c&0xc0)!=0x80)return false;}
+    }return true;
+}
 static bool profile_ok(const fsp_profile *g){
     if(!g||!fsp_valid(&g->p)||g->scan_ms<1||g->scan_ms>1000)return false;
     for(unsigned i=0;i<g->p.inputs;++i)if(!g->ttl[i]||g->ttl[i]>FSP_MAX_DURATION_MS)return false;
@@ -42,6 +55,7 @@ static bool profile_ok(const fsp_profile *g){
     }
     for(unsigned i=0;i<g->p.actions;++i){
         const unsigned op=g->p.act[i].op;const char *s=g->annotation[i];
+        if(g->capture[i]>g->p.inputs||!valid_note(g->note[i])||((g->capture[i]||*g->note[i])&&op!=FSP_CUSTOM_LOG))return false;
         if(op==FSP_ALARM||op==FSP_CUSTOM_LOG){
             if(!symbol(s)||(op==FSP_CUSTOM_LOG?(strncmp(s,"USER.",5)||!s[5]):!strncmp(s,"USER.",5)))return false;
         }else if(*s)return false;
@@ -59,8 +73,10 @@ size_t fsp_encode(const fsp_profile *g,uint8_t *b,size_t cap) {
     for(unsigned i=0;i<p->inputs;++i)n+=sym_len(g->input_pin[i])+1;
     for(unsigned i=0;i<p->outputs;++i)n+=sym_len(g->output_pin[i])+1;
     for(unsigned i=0;i<p->actions;++i)n+=sym_len(g->annotation[i])+1;
+    bool meta=false;for(unsigned i=0;i<p->actions;++i)if(g->capture[i]||*g->note[i])meta=true;
+    if(meta)for(unsigned i=0;i<p->actions;++i)n+=2U+sym_len(g->note[i]);
     if(n>cap||n>FSP_IMAGE_LIMIT)return 0;
-    memcpy(b,"FSG1",4);b[4]=2;b[5]=(uint8_t)g->scan_ms;b[6]=(uint8_t)(g->scan_ms>>8);
+    memcpy(b,"FSG1",4);b[4]=meta?3:2;b[5]=(uint8_t)g->scan_ms;b[6]=(uint8_t)(g->scan_ms>>8);
     b[7]=p->inputs;b[8]=p->outputs;b[9]=p->flags;b[10]=p->nodes;b[11]=p->actions;
     size_t off=12;
     for(unsigned i=0;i<p->inputs;++i){b[off++]=g->binary[i];put32(b+off,g->ttl[i]);off+=4;}
@@ -71,10 +87,11 @@ size_t fsp_encode(const fsp_profile *g,uint8_t *b,size_t cap) {
     for(unsigned i=0;i<p->inputs;++i)add_sym(b,&off,g->input_pin[i]);
     for(unsigned i=0;i<p->outputs;++i)add_sym(b,&off,g->output_pin[i]);
     for(unsigned i=0;i<p->actions;++i)add_sym(b,&off,g->annotation[i]);
+    if(meta)for(unsigned i=0;i<p->actions;++i){b[off++]=g->capture[i];add_sym(b,&off,g->note[i]);}
     put32(b+off,fsp_crc32(b,off));return n;
 }
 bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
-    if(!g||!b||size<16||size>FSP_IMAGE_LIMIT||memcmp(b,"FSG1",4)||b[4]!=2||
+    if(!g||!b||size<16||size>FSP_IMAGE_LIMIT||memcmp(b,"FSG1",4)||(b[4]!=2&&b[4]!=3)||
        fsp_crc32(b,size-4)!=read32(b+size-4))return false;
     memset(g,0,sizeof *g);fsp_program *p=&g->p;
     g->scan_ms=(uint16_t)((uint16_t)b[5]|(uint16_t)b[6]<<8);
@@ -92,6 +109,7 @@ bool fsp_decode(fsp_profile *g,const uint8_t *b,size_t size){
     for(unsigned i=0;i<p->inputs;++i)if(!take_sym(g->input_pin[i],b,&off,end))return false;
     for(unsigned i=0;i<p->outputs;++i)if(!take_sym(g->output_pin[i],b,&off,end))return false;
     for(unsigned i=0;i<p->actions;++i)if(!take_sym(g->annotation[i],b,&off,end))return false;
+    if(b[4]==3)for(unsigned i=0;i<p->actions;++i){if(off>=end)return false;g->capture[i]=b[off++];if(!take_sym(g->note[i],b,&off,end))return false;}
     return off==end&&profile_ok(g);
 }
 void fsd_init(fsd_device *d){if(d) memset(d,0,sizeof *d);}

@@ -12,3 +12,5 @@
 | 两种工程 | 宽温固定主线要求；独立双区不同输入、联合确认、另一报警、应答/撤销 | [宽温需求与场景编号](widetemp-profile-acceptance.v1.json)；test_profiles.py 与 test_gui_projects.py。不能因两个示例即宣称任一项目都可用 |
 
 原始构建、复测命令与设备边界见 [控制器仿真文档](../../firmware/app/sim/README.md)。未覆盖项目或缺证项交独立验收矩阵，不把开发侧通过写成整轮通过。
+
+最新补测入口：[宽温需求与旧代码的区别](widetemp-compatibility.md)、[实际适配客户端及独立替身验证](transport-adapters.md)。GUI 原始文件先由独立进程从空白创建，终止该进程后由另一进程打开并切换；同一组程序的映射用例直接从总线字节抵达图引擎，不额外注入传感器。未必符合的现场部署契约仍需单列。

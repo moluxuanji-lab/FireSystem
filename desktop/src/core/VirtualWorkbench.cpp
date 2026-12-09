@@ -1,5 +1,7 @@
 #include "VirtualWorkbench.h"
 #include "MaintenanceAdapters.h"
+#include "TransportClients.h"
+#include <cstring>
 #include "ProjectImage.h"
 #include "WorkflowPreview.h"
 #include <QJsonArray>
@@ -14,6 +16,7 @@
 #include <QHostAddress>
 #include <QRegularExpression>
 #include <QUrl>
+#include <QtEndian>
 namespace FireSystem {
 namespace {
 QVariantMap fail(const QString &why){return {{"ok",false},{"error",why}};}
@@ -27,17 +30,50 @@ QVariantMap values(const QString &line){
     for(auto part:parts){const int i=part.indexOf('=');if(i>0)data.insert(part.left(i),part.sliced(i+1));}
     return data;
 }
+// Simulated full-duplex device used by the identical NVT client as a TCP stream.
+// It forwards only a fixed read-only request to the local virtual station.
+class VirtualTerminalStream final:public QIODevice{
+public:
+    explicit VirtualTerminalStream(std::function<QByteArray(QByteArray)> answer):reply(std::move(answer)){open(ReadWrite|Unbuffered);}
+    bool isSequential()const override{return true;}
+    qint64 bytesAvailable()const override{return wire.size();}
+    bool waitForReadyRead(int)override{return !wire.isEmpty();}
+protected:
+    qint64 readData(char *out,qint64 n)override{if(wire.isEmpty())return -1;const int k=int(qMin(qint64(17),qMin(n,qint64(wire.size()))));memcpy(out,wire.constData(),k);wire.remove(0,k);return k;}
+    qint64 writeData(const char *raw,qint64 n)override{
+        if(!answered){Maintenance::TelnetDecoder peer;QByteArray b(raw,n);if(!peer.feed(b)||!peer.complete())return -1;
+            answered=true;wire=QByteArray::fromHex("fffb01")+reply(peer.text().trimmed());}
+        return n;
+    }
+private:std::function<QByteArray(QByteArray)> reply;QByteArray wire;bool answered=false;
+};
+}
+VirtualWorkbench::VirtualWorkbench(){
+    Maintenance::VciOps ops;
+    ops.inventory=[] {return QVariantList{QVariantMap{{"name","Virtual USBCAN-II"},{"type",4},{"index",0},{"channels",1}}};};
+    ops.open=[this](unsigned,unsigned){return child.state()==QProcess::Running;};
+    ops.close=[](unsigned,unsigned){return true;};
+    ops.init=[](unsigned,unsigned,unsigned,quint8,quint8){return true;};
+    ops.start=[](unsigned,unsigned,unsigned){return true;};ops.reset=ops.start;
+    ops.receive=[this]{return exchange("can-last");};
+    ops.transfer=[this](const Maintenance::ClassicCanFrame &f){
+        auto r=exchange(QByteArray("can-frame ")+(f.extended?"ext ":"std ")+QByteArray::number(f.id)+" "+QByteArray::number(f.bitrate)+" "+(f.bytes.isEmpty()?QByteArray("-"):f.bytes.toHex()));
+        if(r.value("ok").toBool())r["accepted"]=r.value("lines").toStringList().contains("FRAME accepted");return r;
+    };
+    can=std::make_unique<Maintenance::VciCanPort>(std::move(ops));
 }
 VirtualWorkbench::~VirtualWorkbench(){close();}
-void VirtualWorkbench::close(){
+void VirtualWorkbench::close(){disconnectTransport();audit.clear();seq=0;drops=0;wall.invalidate();}
+void VirtualWorkbench::disconnectTransport(){
+    can->close();
     if(child.state()!=QProcess::NotRunning){
         child.write("end\n");child.closeWriteChannel();
         if(!child.waitForFinished(300)){child.kill();child.waitForFinished(300);}
     }
-    identity.clear();imageStatus.clear();lastLinks.clear();appliedGraph={};targetProject.clear();targetName.clear();targetDigest.clear();wall.invalidate();firmware.clear();firmwareDigest.clear();audit.clear();seq=0;drops=0;
+    identity.clear();imageStatus.clear();lastLinks.clear();appliedGraph={};targetProject.clear();targetName.clear();targetDigest.clear();firmware.clear();firmwareDigest.clear();
 }
 QVariantMap VirtualWorkbench::snapshot() const{
-    return {{"simulated",true},{"physical",false},{"connected",child.state()==QProcess::Running},{"identity",identity},
+    return {{"simulated",true},{"physical",false},{"connected",child.state()==QProcess::Running},{"canChannelOpen",can->running()&&child.state()==QProcess::Running},{"canRate",can->bitrate()},{"identity",identity},
         {"targetProject",targetProject},{"targetName",targetName},{"targetDigest",targetDigest},{"inputMap",appliedGraph["inputs"].toArray().toVariantList()},{"links",lastLinks},{"status",imageStatus},{"firmwareSha256",firmwareDigest},
         {"events",audit},{"omitted",qulonglong(drops)}};
 }
@@ -49,7 +85,11 @@ QJsonObject VirtualWorkbench::journal() const {
         // Keep the viewer contract bounded. Complete raw replies remain in the session.
         const bool clipped=detail.size()>800;detail=detail.left(800);
         QJsonObject fields{{"sequence",qint64(e["sequence"].toLongLong())},{"recordedUtc",e["recordedUtc"].toString()},
-            {"partialDetail",clipped||r["omittedLines"].toInt()>0},{"target",e["targetProject"].toString()},{"accepted",r["ok"].toBool()}};
+            {"partialDetail",clipped||r["omittedLines"].toInt()>0},{"target",e["targetProject"].toString()},{"accepted",r.value("accepted",r.value("ok")).toBool()},{"verified",r.value("verified",r.value("ok")).toBool()},{"targetDigest",e["targetDigest"].toString()}};
+        if(r.contains("attemptedProject")) {
+            fields["attemptedProject"]=r["attemptedProject"].toString();
+            fields["attemptedDigest"]=r["attemptedDigest"].toString();
+        }
         records.append(QJsonObject{{"timeMs",qint64(qMin<qint64>(e["elapsedMs"].toLongLong(),2147483647))},{"level",r["ok"].toBool()?"info":"error"},
             {"source","virtual-workbench"},{"event",e["operation"].toString()},{"detail",detail},{"fields",fields}});
     }
@@ -57,7 +97,7 @@ QJsonObject VirtualWorkbench::journal() const {
 }
 QVariantMap VirtualWorkbench::observe(const QString &kind,const QVariantMap &r){
     if(!wall.isValid())wall.start();
-    auto event=QVariantMap{{"sequence",qulonglong(++seq)},{"operation",kind},{"elapsedMs",wall.elapsed()},{"targetProject",targetProject},{"simulated",true},{"recordedUtc",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},{"ok",r.value("ok")},{"details",r}};
+    auto event=QVariantMap{{"sequence",qulonglong(++seq)},{"operation",kind},{"elapsedMs",wall.elapsed()},{"targetProject",targetProject},{"targetDigest",targetDigest},{"simulated",true},{"recordedUtc",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},{"ok",r.value("ok")},{"details",r}};
     audit.append(event);if(audit.size()>128){audit.removeFirst();++drops;}return r;
 }
 QVariantMap VirtualWorkbench::exchange(const QByteArray &cmd){
@@ -88,22 +128,61 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
         path+=".exe";
 #endif
         if(!QFileInfo(path).isExecutable())return finish(fail("bundled-virtual-controller-missing"));
-        child.start(path,QStringList{},QIODevice::ReadWrite);
+        QStringList args;if(!storeDirectory.isEmpty())args={"--offline-state",QDir(storeDirectory).filePath("virtual-controller.fsc")};
+        child.start(path,args,QIODevice::ReadWrite);
         if(!child.waitForStarted(1500))return finish(fail("virtual-start-failed"));
         auto r=exchange("id");if(r.value("ok").toBool()){identity=values(r.value("lines").toStringList().value(0));identity["backend"]="portable-memory";identity["physical"]=false;}
+        if(r.value("ok").toBool()&&!storeDirectory.isEmpty()){
+            const auto links=exchange("links");if(links.value("ok").toBool()){
+                lastLinks=links;const auto image=compileSimulationProject(project);
+                bool ok=false;const auto info=values(links["lines"].toStringList().value(0));
+                const auto crc=info["digest"].toString().toUInt(&ok,16);
+                if(!image.isEmpty()&&ok&&crc==qFromLittleEndian<quint32>(image.constData()+image.size()-4)){
+                    targetProject=project["projectId"].toString();targetName=project["name"].toString();targetDigest=digest(image);
+                    appliedGraph=project["workflow"].toObject();if(appliedGraph["format"]!="firesystem.scan-graph")appliedGraph=WorkflowPreview::asGraph(appliedGraph);r["restored"]=true;
+                }else r["unidentifiedActiveProject"]=true;
+            }
+        }
         return finish(r);
     }
-    if(verb=="disconnect"){close();return {{"ok",true}};}
+    if(verb=="disconnect"){auto r=finish({{"ok",true}});disconnectTransport();return r;}
     if(child.state()!=QProcess::Running)return finish(fail("virtual-controller-offline"));
     const auto mode=arg.value("outcome","ok").toString();
-    if(!QStringList{"ok","failure","timeout","missing","cancel","unplug"}.contains(mode))return finish(fail("unsupported-outcome"));
-    if(mode=="missing")return finish(fail(verb=="program"?"jlink-provider-unavailable":verb=="can"?"zlg-driver-unavailable":"transport-provider-unavailable"));
+    if(!QStringList{"ok","failure","timeout","missing","cancel","unplug","lost-readback"}.contains(mode))return finish(fail("unsupported-outcome"));
+    if(mode=="lost-readback"&&verb!="install")return finish(fail("invalid-install-outcome"));
+    if(mode=="missing")return finish(fail(verb=="program"?"jlink-provider-unavailable":verb.startsWith("can")?"zlg-driver-unavailable":"transport-provider-unavailable"));
     if(mode=="cancel")return finish(fail("operation-cancelled"));
-    if(mode=="unplug"){close();return finish(fail("simulated-device-disconnected"));}
+    if(mode=="unplug"){auto r=finish(fail("simulated-device-disconnected"));disconnectTransport();return r;}
+    if(verb=="can-list"||verb=="can-open"||verb=="can-close"){
+        if(verb=="can-close"){can->close();return finish({{"ok",true}});}
+        if(mode!="ok")return finish(fail(mode=="timeout"?"mock-transport-timeout":"mock-transport-failure"));
+        if(verb=="can-list")return finish(can->enumerate());
+        int slot=0,channel=0,bitrate=0;if(!number(arg.value("slot",0),0,255,&slot)||!number(arg.value("channel",0),0,15,&channel)||
+           !number(arg.value("bitrate"),1,1000000,&bitrate))return finish(fail("invalid-can-configuration"));
+        return finish(can->enable(slot,channel,bitrate));
+    }
     if(verb=="install"){
         const auto image=compileSimulationProject(project);if(image.isEmpty())return finish(fail("invalid-project"));
         auto r=exchange("project "+image.toHex()+(mode=="timeout"?" timeout":mode=="failure"?" interrupted":""));
-        if(r.value("ok").toBool()){targetProject=project["projectId"].toString();targetName=project["name"].toString();targetDigest=digest(image);appliedGraph=project["workflow"].toObject();if(appliedGraph["format"]!="firesystem.scan-graph")appliedGraph=WorkflowPreview::asGraph(appliedGraph);imageStatus.clear();lastLinks=exchange("links");}
+        if(r.value("ok").toBool()){
+            // An ACK does not attest to which project is actually live. Read back
+            // the independent endpoint CRC and generation before exposing mappings.
+            if(mode=="lost-readback"){child.write("end\n");child.waitForFinished(500);}
+            const auto verify=exchange("links");
+            const auto info=values(verify.value("lines").toStringList().value(0));
+            bool crcValid=false;const quint32 actual=info.value("digest").toString().toUInt(&crcValid,16);
+            bool genValid=false;const quint32 generation=info.value("generation").toString().toUInt(&genValid);
+            const quint32 expected=qFromLittleEndian<quint32>(image.constData()+image.size()-4);
+            if(!verify.value("ok").toBool()||!crcValid||actual!=expected||!genValid||!generation){
+                imageStatus.clear();targetProject.clear();targetName.clear();targetDigest.clear();appliedGraph={};lastLinks.clear();
+                if(child.state()!=QProcess::Running)identity.clear();
+                return finish({{"ok",false},{"error","project-accepted-readback-unconfirmed"},{"accepted",true},{"verified",false},{"readbackError",verify.value("error")},{"attemptedProject",project["projectId"].toString()},{"attemptedDigest",digest(image)}});
+            }
+            targetProject=project["projectId"].toString();targetName=project["name"].toString();
+            targetDigest=digest(image);appliedGraph=project["workflow"].toObject();
+            if(appliedGraph["format"]!="firesystem.scan-graph")appliedGraph=WorkflowPreview::asGraph(appliedGraph);
+            imageStatus.clear();lastLinks=verify;r["accepted"]=true;r["verified"]=true;r["generation"]=generation;
+        }
         return finish(r);
     }
     if(verb=="program"){
@@ -117,19 +196,21 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
             QFile f(path);if(!f.open(QIODevice::ReadOnly)||f.size()<=0||f.size()>1024*1024)return finish(fail("invalid-image-size"));bytes=f.read(1024*1024+1);
             if(f.error()!=QFile::NoError||bytes.isEmpty()||bytes.size()>1024*1024)return finish(fail("image-read-failed"));
         }
-        auto r=Maintenance::programFixture(bytes,[&](const Maintenance::ProbePlan &plan){
-            Maintenance::ProbeReceipt receipt;if(mode=="timeout")return receipt;
-            receipt.finished=true;receipt.exitCode=0;receipt.readback=plan.requestedBytes;
-            if(mode=="failure")receipt.readback[0]=char(receipt.readback[0]^1);return receipt;
-        });
+        QString exe=QDir(QCoreApplication::applicationDirPath()).filePath("FireSystemVirtualProbe");
+#ifdef Q_OS_WIN
+        exe+=".exe";
+#endif
+        const QByteArray fault=mode=="timeout"?"timeout":mode=="failure"?"corrupt":"ok";
+        auto r=Maintenance::programFixture(bytes,Maintenance::commanderClient(exe,mode=="timeout"?80:2000,fault));
         if(r.value("ok").toBool()){firmware=bytes;firmwareDigest=r.value("readbackSha256").toString();}
         return finish(r);
     }
     if(verb!="can-last"&&verb!="run"&&verb!="status"&&verb!="identity"&&verb!="links"&&verb!="restart-sim"&&verb!="sample"&&verb!="tick"&&
-       verb!="serial"&&verb!="can"&&verb!="peer"&&verb!="terminal")return finish(fail("unsupported-operation"));
+       verb!="serial-frame"&&verb!="serial"&&verb!="can"&&verb!="peer"&&verb!="terminal")return finish(fail("unsupported-operation"));
     if(mode!="ok")return finish(fail(mode=="timeout"?"mock-transport-timeout":"mock-transport-failure"));
     QByteArray command;
-    if(verb=="can-last"||verb=="status"||verb=="links"||verb=="restart-sim")command=verb.toLatin1();
+    if(verb=="can-last")return finish(can->read());
+    if(verb=="status"||verb=="links"||verb=="restart-sim")command=verb.toLatin1();
     else if(verb=="identity")command="id";
     else if(verb=="run"){int count=0;if(!number(arg.value("scans"),1,2000,&count))return finish(fail("invalid-scan-count"));command="run "+QByteArray::number(count);}
     else if(verb=="sample"){
@@ -141,32 +222,26 @@ QVariantMap VirtualWorkbench::perform(const QString &verb,const QVariantMap &arg
     else if(verb=="can"){int id,rate;bool ext=arg.value("extended").toBool();if(!number(arg.value("id"),0,ext?0x1fffffff:0x7ff,&id)||!number(arg.value("bitrate"),1,1000000,&rate))return finish(fail("invalid-can-frame"));
         const QString payload=arg.value("payload").toString().simplified().remove(' ');
         static const QRegularExpression bytes("^(?:[0-9A-Fa-f]{2}){0,8}\\z");if(!bytes.match(payload).hasMatch())return finish(fail("invalid-classic-can-data"));
-        return finish(Maintenance::receiveWith({quint32(id),ext,quint32(rate),QByteArray::fromHex(payload.toLatin1())},[&](const Maintenance::ClassicCanFrame &f){
-            auto r=exchange(QByteArray("can-frame ")+(f.extended?"ext ":"std ")+QByteArray::number(f.id)+" "+QByteArray::number(f.bitrate)+" "+(f.bytes.isEmpty()?QByteArray("-"):f.bytes.toHex()));
-            if(r.value("ok").toBool())r["accepted"]=r.value("lines").toStringList().contains("FRAME accepted");return r;
-        }));
-    }else if(verb=="serial"){int baud,bits,parity,stop;if(!number(arg.value("baud"),1,1000000,&baud)||!number(arg.value("bits"),5,9,&bits)||!number(arg.value("parity"),0,2,&parity)||!number(arg.value("stop"),1,2,&stop))return finish(fail("invalid-serial-frame"));
+        return finish(can->send({quint32(id),ext,quint32(rate),QByteArray::fromHex(payload.toLatin1())}));
+    }else if(verb=="serial"||verb=="serial-frame"){int baud,bits,parity,stop;if(!number(arg.value("baud"),1,1000000,&baud)||!number(arg.value("bits"),5,9,&bits)||!number(arg.value("parity"),0,2,&parity)||!number(arg.value("stop"),1,2,&stop))return finish(fail("invalid-serial-frame"));
         command="serial-rx "+QByteArray::number(baud)+" "+QByteArray::number(bits)+" "+QByteArray::number(parity)+" "+QByteArray::number(stop);
+        if(verb=="serial-frame"){int address;const QString hex=arg.value("payload").toString().simplified().remove(' ');
+            static const QRegularExpression valid("^(?:[0-9A-Fa-f]{2}){1,32}\\z");
+            if(!number(arg.value("address"),1,247,&address)||!valid.match(hex).hasMatch())return finish(fail("invalid-serial-payload"));
+            command.replace("serial-rx","serial-frame");command+=" "+QByteArray::number(address)+" "+hex.toLatin1();}
     }else if(verb=="peer"){bool a=false,b=false;const auto local=QHostAddress(arg.value("local").toString()).toIPv4Address(&a),remote=QHostAddress(arg.value("peer").toString()).toIPv4Address(&b);
         if(!a||!b)return finish(fail("invalid-ip"));command="peer "+QByteArray::number(local)+" "+QByteArray::number(remote);
     }else {
         const auto line=arg.value("line").toString().trimmed();
         const auto request=Maintenance::readOnlyCommand(line);if(request.isEmpty())return finish(fail("unsupported-read-only-command"));
-        // In-memory NVT peer consumes encoded CRLF. It cannot address arbitrary
-        // hosts or pass arbitrary text to an OS shell/command runner.
-        Maintenance::TelnetDecoder peer;if(!peer.feed(request)||!peer.complete())return finish(fail("mock-terminal-encoding"));
-        const auto commandLine=peer.text().trimmed();QVariantMap response;
-        if(commandLine=="help")response={{"ok",true},{"lines",QStringList{"simulated Telnet; commands: id, status, links, caps, help, events"}}};
-        else if(commandLine=="events")response={{"ok",true},{"lines",QStringList{"audit entries="+QString::number(audit.size())}}};
-        else response=exchange(commandLine);
-        if(!response.value("ok").toBool())return finish(response);
-        Maintenance::TelnetDecoder decoder;
-        const QByteArray wire=QByteArray::fromHex("fffb01")+Maintenance::nvtLines(response["lines"].toStringList());
-        // exercise fragmented stream boundaries, not a predecoded text shortcut
-        for(int i=0;i<wire.size();i+=17)if(!decoder.feed(wire.mid(i,17)))return finish(fail("mock-terminal-encoding"));
-        if(!decoder.complete())return finish(fail("mock-terminal-incomplete"));
-        response["lines"]=QString::fromUtf8(decoder.text()).split('\n',Qt::SkipEmptyParts);response["adapter"]="virtual-telnet-nvt";
-        response["negotiationReplyHex"]=QString::fromLatin1(decoder.replies().toHex());return finish(response);
+        VirtualTerminalStream io([&](const QByteArray &commandLine){
+            QStringList lines;
+            if(commandLine=="help")lines={"simulated Telnet; commands: id, status, links, caps, help, events","OK"};
+            else if(commandLine=="events")lines={"audit entries="+QString::number(audit.size()),"OK"};
+            else{auto r=exchange(commandLine);lines=r["lines"].toStringList();if(lines.isEmpty())lines={"ERR "+r["error"].toString()};}
+            return Maintenance::nvtLines(lines);
+        });
+        return finish(Maintenance::queryTerminal(io,line,600));
     }
     auto r=exchange(command);
 
