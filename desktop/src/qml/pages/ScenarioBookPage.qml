@@ -100,19 +100,27 @@ WorkbenchPage {
         return {kind:k, ref:x?x.id+" / "+(k===2?x.physical:x.code):"", from:fromAt.value, to:toAt.value, output:outputState.currentIndex}
     }
     function restoreFields(editor) {
-        caseName.text=editor.name; endAt.value=editor.end; tabs.currentIndex=editor.tab
-        sampleIndex=editor.sampleIndex; expectIndex=editor.expectIndex
-        const s=editor.sample, e=editor.expectation
-        inputChoice.currentIndex=inputs.findIndex(x=>x.id+" / "+x.physical===s.ref)
-        sampleAt.value=s.at; sampleValue.value=s.n; sampleOffline.checked=s.offline
-        expectationKind.currentIndex=e.kind
-        subject.currentIndex=(e.kind===2?outputs:events).findIndex(x=>x.id+" / "+(e.kind===2?x.physical:x.code)===e.ref)
-        fromAt.value=e.from; toAt.value=e.to; outputState.currentIndex=e.output
+        tabs.currentIndex=editor.tab
+        if (editor.headerPending) {caseName.text=editor.name; endAt.value=editor.end}
+        if (editor.samplePending) {
+            const s=editor.sample
+            sampleIndex=editor.sampleIndex
+            inputChoice.currentIndex=inputs.findIndex(x=>x.id+" / "+x.physical===s.ref)
+            sampleAt.value=s.at; sampleValue.value=s.n; sampleOffline.checked=s.offline
+        }
+        if (editor.expectationPending) {
+            const e=editor.expectation
+            expectIndex=editor.expectIndex; expectationKind.currentIndex=e.kind
+            subject.currentIndex=(e.kind===2?outputs:events).findIndex(x=>x.id+" / "+(e.kind===2?x.physical:x.code)===e.ref)
+            fromAt.value=e.from; toAt.value=e.to; outputState.currentIndex=e.output
+        }
     }
     function keep() {
         if (service && epoch >= 0 && !unavailable)
             service.keepUiDraft("scenarios", epoch, {book:book, live:live, dirty:dirty, selected:selected,
                 editor:scenario ? {caseId:scenario.id, name:caseName.text, end:endAt.value, tab:tabs.currentIndex,
+                    headerPending:caseName.text.trim()!==scenario.name || endAt.value!==scenario.endMs,
+                    samplePending:samplePending, expectationPending:expectationPending,
                     sampleIndex:sampleIndex, expectIndex:expectIndex, sample:sampleFields(), expectation:expectationFields()} : null})
     }
     Component.onCompleted: load(true)
