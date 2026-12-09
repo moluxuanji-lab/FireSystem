@@ -20,6 +20,8 @@ def main():
   run('next-process-fallback-W',['links','end'],['generation=1','mode=static'])
   run('missing-marker',['project '+z+' nv-cut-marker','links','end'],['ERR simulated-flash-commit','generation=1'])
   run('new-process-W-commit-Z',['links','project '+z,'links','end'],['generation=1','generation=2','mode=dhcp'])
+  run('runtime-restart-keeps-deployed-revision',['links','restart-sim','links','end'],['generation=2'],['generation=3'])
+  run('cold-after-runtime-restart',['links','end'],['generation=2'],['generation=3'])
   # Kill the *process*, not the disk file; record the real ACK before killing.
   proc=subprocess.Popen([a.station,'-flash='+str(flash)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,cwd=d,env=dict(os.environ,FIRESYSTEM_NATIVE_PERSISTENCE='1'))
   proc.stdin.write('links\n');proc.stdin.flush();lines=[]

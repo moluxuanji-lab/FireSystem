@@ -29,15 +29,15 @@ int fs_nv_restore(fsc_station *s){
   const uint32_t n=sys_get_le32(h),g=sys_get_le32(h+4);
   if(!g||n<1||n>FSC_LIMIT||flash_area_read(fa,i*SLOT+HEADER,payload,n)||fsp_crc32(payload,n)!=sys_get_le32(h+8))continue;
   fsc_init(&candidate);if(fsc_apply(&candidate,payload,n,FSC_APPLY)!=FSD_OK)continue;
-  if(selected<0||(int32_t)(g-current)>0){*s=candidate;current=g;selected=i;s->board.generation=g;}
+  if(selected<0||g>current){*s=candidate;current=g;selected=i;s->board.generation=g;}
  }
  flash_area_close(fa);
  return selected>=0?1:any?-1:0;
 }
 static int commit(const uint8_t *src,size_t n,unsigned fault){
- const struct flash_area *fa;if(n<1||n>FSC_LIMIT||flash_area_open(PARTITION_ID(storage_partition),&fa))return -1;
+ const struct flash_area *fa;if(n<1||n>FSC_LIMIT||current==UINT32_MAX||flash_area_open(PARTITION_ID(storage_partition),&fa))return -1;
  const int inactive=selected<0?0:selected^1;const off_t base=inactive*SLOT;
- uint32_t g=current+1;if(!g)g=1;
+ const uint32_t g=current+1;
  uint8_t h[HEADER];sys_put_le32(n,h);sys_put_le32(g,h+4);sys_put_le32(fsp_crc32(src,n),h+8);
  sys_put_le32(fsp_crc32(h,12),h+12);sys_put_le32(MARKER,h+16);
  int rc=fa->fa_size<2*SLOT?-1:flash_area_erase(fa,base,SLOT);
@@ -49,12 +49,13 @@ static int commit(const uint8_t *src,size_t n,unsigned fault){
  if(!rc)rc=flash_area_write(fa,base+16,h+16,4);
  flash_area_close(fa);if(!rc){selected=inactive;current=g;}return rc;
 }
-bool fs_nv_dispatch(fsc_station*s,char*line,fs_sim_emit out){
- if(strncmp(line,"project ",8))return fs_sim_dispatch(s,line,out);
- unsigned fault=0;char *opt=strchr(line+8,' ');
+bool fs_nv_dispatch(fsc_station*s,char*line,fs_sim_emit out,fs_sim_factory factory){
+ const bool project=!strncmp(line,"project ",8),restore=!strcmp(line,"restore-defaults")||!strncmp(line,"restore-defaults ",17);
+ if(!project&&!restore)return fs_sim_dispatch_factory(s,line,out,factory);
+ unsigned fault=0;char *opt=strchr(line+(project?8:0),' ');
  if(opt&&!strcmp(opt," nv-cut-payload")){*opt=0;fault=1;}
  else if(opt&&!strcmp(opt," nv-cut-marker")){*opt=0;fault=2;}
- candidate=*s;saved_result[0]=0;captured=0;fs_sim_dispatch(&candidate,line,capture);
+ candidate=*s;saved_result[0]=0;captured=0;fs_sim_dispatch_factory(&candidate,line,capture,factory);
  if(captured>=3&&!strcmp(saved_result+captured-3,"OK\n")){
   if(commit(candidate.saved,candidate.saved_len,fault)){out("ERR simulated-flash-commit");return true;}
   *s=candidate;s->board.generation=current;

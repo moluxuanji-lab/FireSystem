@@ -54,12 +54,28 @@ static fsd_result advance(fsd_device *d,uint32_t now,bool stamp,fs_sim_emit out)
     return r;
 }
 bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
+    return fs_sim_dispatch_factory(station,line,out,(fs_sim_factory){0});
+}
+bool fs_sim_dispatch_factory(fsc_station *station,char *line,fs_sim_emit out,fs_sim_factory factory){
     fsd_device *d=&station->board;char *w[7]={0};unsigned n=0;char *p=line;char buf[110];
     while(*p){while(*p==' ')++p;if(!*p)break;if(n==7){out("ERR syntax");return true;}w[n++]=p;while(*p&&*p!=' ')++p;if(*p)*p++=0;}
     if(!n){out("ERR syntax");return true;}
     if(!strcmp(w[0],"end")&&n==1){out("BYE");return false;}
     if(!strcmp(w[0],"id")&&n==1){char uid[65];fs_board_uid(uid,sizeof uid);snprintf(buf,sizeof buf,"ID FSSIM/1 chip=simulated uid=%s io=memory",uid);out(buf);return true;}
     if(!strcmp(w[0],"caps")&&n==1){out("CAPS virtual-board/1 analog=AI1..32,CAN.A1..16 digital=DI1..32,CAN.D1..16 DO1..8=60000ms DO9..16=10000ms");out("OK");return true;}
+    if(!strcmp(w[0],"restore-defaults")&&(n==1||n==2)){
+        if(!station->commissioned){out("ERR no-project");return true;}
+        if(!factory.bytes||!factory.size){out("ERR no-approved-factory-profile");return true;}
+        fsc_effect e=FSC_APPLY;
+        if(n==2){
+            if(!strcmp(w[1],"timeout"))e=FSC_TIMEOUT;
+            else if(!strcmp(w[1],"interrupted"))e=FSC_INTERRUPTED;
+            else{out("ERR syntax");return true;}
+        }
+        const fsd_result r=fsc_apply(station,factory.bytes,factory.size,e);
+        if(r==FSD_OK){snprintf(buf,sizeof buf,"AUDIT factory-restored generation=%lu",(unsigned long)d->generation);out(buf);}
+        result(r,out);return true;
+    }
     if(!strcmp(w[0],"links")&&n==1){
         if(!station->commissioned){out("ERR no-project");return true;}
         const fsc_config *c=&station->links;snprintf(buf,sizeof buf,"LINK generation=%lu digest=%08lx mode=%s ip=%08lx mask=%08lx gateway=%08lx",
@@ -84,7 +100,7 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
     }
     if(!strcmp(w[0],"restart-sim")&&n==1){
         if(!station->commissioned){out("ERR no-project");return true;}
-        result(fsc_apply(station,station->saved,station->saved_len,FSC_APPLY),out);return true;
+        fsd_result r=fsd_restart(d);if(r==FSD_OK){station->received=false;station->lease_valid=station->links.dhcp;}result(r,out);return true;
     }
     if(!strcmp(w[0],"can-frame")&&n==5){
         uint32_t id,rate;const bool ext=!strcmp(w[1],"ext");const char *data=w[4];

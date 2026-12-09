@@ -2,8 +2,20 @@
 #include <stdio.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <stdbool.h>
 #include <string.h>
 int fs_sim_nv_enabled(void){const char *v=getenv("FIRESYSTEM_NATIVE_PERSISTENCE");return v&&strcmp(v,"1")==0;}
+/* Launch-time-only, local rehearsal fixture; not the controller command stream. */
+int fs_sim_factory_read(uint8_t *out,unsigned max){
+    const char *path=getenv("FIRESYSTEM_NATIVE_FACTORY_FILE");
+    if(!path||!*path)return 0;
+    FILE *f=fopen(path,"rb");if(!f)return -1;
+    size_t len=fread(out,1,max,f);
+    bool spare=len==max&&fgetc(f)!=EOF;
+    const int result=!len||ferror(f)||spare?-1:(int)len;
+    fclose(f);return result;
+}
 #include <nsi_main.h>
 int fs_sim_read(char *line,unsigned capacity){
     unsigned used=0;int c;int too_long=0;

@@ -136,6 +136,14 @@ int fsd_find_input(const fsd_device *d,const char *physical){
     for(unsigned i=0;i<g->p.inputs;++i)if(!strcmp(g->input_pin[i],physical))return (int)i;
     return -1;
 }
+fsd_result fsd_restart(fsd_device *d){
+    const fsp_profile *p=fsd_active(d);if(!p)return FSD_NO_PROFILE;
+    for(unsigned i=0;i<FSP_OUTPUTS;++i)if(d->state.outputs[i])return FSD_BUSY;
+    if(fsp_reset(&p->p,&d->state)!=FSP_OK)return FSD_BAD_IMAGE;
+    memset(d->samples,0,sizeof d->samples);memset(d->stamps,0,sizeof d->stamps);
+    memset(d->staged,0,sizeof d->staged);memset(d->pending,0,sizeof d->pending);
+    d->elapsed_ms=0;d->scan_gap=false;return FSD_OK;
+}
 fsd_result fsd_install(fsd_device *d,const uint8_t *b,size_t n){
     if(!d)return FSD_BAD_IMAGE;
     if(d->loaded){for(unsigned i=0;i<FSP_OUTPUTS;++i)if(d->state.outputs[i])return FSD_BUSY;}

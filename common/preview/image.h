@@ -25,6 +25,7 @@ bool fsp_decode(fsp_profile *dest,const uint8_t *buf,size_t size);
 void fsd_init(fsd_device *d);
 /* Installing never operates outputs. Reject a switch during an outstanding
  * virtual action; any rejected image preserves the current profile and state. */
+fsd_result fsd_restart(fsd_device *d);
 fsd_result fsd_install(fsd_device *d,const uint8_t *buf,size_t size);
 fsd_result fsd_sample(fsd_device *d,unsigned input,bool valid,int32_t value);
 fsd_result fsd_advance(fsd_device *d,uint32_t now,fsp_events *events,uint32_t *stale_mask);
