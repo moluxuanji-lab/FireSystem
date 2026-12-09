@@ -72,3 +72,36 @@ The virtual desktop companion can additionally retain a project in an atomic fil
 The Zephyr target uses FSSIM volatile RAM by default. With FIRESYSTEM_NATIVE_PERSISTENCE=1 and a private native_sim -flash=FILE, its native EEPROM/flash partition has two 16 KiB slots. Generation, bounded lengths, CRC and a last-written commit marker select the newest valid record after process restart. Both unreadable/corrupt slots do not create a fabricated project. This file-backed hardware model is not field flash wear or power-loss qualification. Only native_sim has the simulation endpoint and fault controls. project-read returns bounded contiguous chunks for independent desktop SHA-256 after an install ACK; lost ACK is a distinct unknown outcome.
 
     python3 firmware/app/sim/test_nonvolatile.py --desktop EXE --station NATIVE --projects GUI_DIR --evidence native-flash.json
+
+### Restore the station's factory settings
+This is a controller operation, not loading a desktop project template. The
+local desktop companion receives its fixed, shipped simulation profile at
+startup; the real desktop working project remains unchanged. Native test
+launchers provide a private binary FSC file with FIRESYSTEM_NATIVE_FACTORY_FILE.
+The restore command submits no replacement profile bytes. A station with no
+approved defaults or no deployed project refuses; active virtual outputs also
+prevent a restore. Interruption preserves the last committed deployment. After
+a successful commit the desktop reads the full FSC back and compares hashes.
+Runtime restart resets observations but does not create a configuration revision.
+Corruption recovery can fall back to the older intact revision; the reported
+revision then correctly identifies that older record.
+
+    python3 firmware/app/sim/test_restore_defaults.py --desktop EXE --station NATIVE --projects GUI_DIR --evidence factory.json
+
+### Non-native target path: observe-only
+The Zephyr target stays running. It cannot drive physical outputs. With no
+reviewed board port or no approved image it remains idle and reports why. A
+static, trusted board port can provide expected profile bytes, checksum and
+revision, a list of independently permitted channel names and information
+about each channel, and a read-only sample callback. Configure its source only
+as a trusted build setting `FIRESYSTEM_REVIEWED_BOARD_PORT`. The callback
+port must be separately reviewed; no generic hardware implementation ships.
+A profile requesting bus bindings is explicitly refused in this target path
+until a real board ingress is reviewed. The image format is still a simulation
+contract, not a field provisioning or authentication protocol.
+
+`-DFIRESYSTEM_TARGET_CONTRACT_SMOKE=ON` on `native_sim/native/64` compiles and
+runs the *same* uncommissioned entry, without the input protocol and without any
+real board port. The target core test drives two profile images through one
+strict C11 binary. These tests do not establish actual board GPIO/network/CAN/
+RS-485, target storage, actuation, timing guarantees or firmware qualification.
