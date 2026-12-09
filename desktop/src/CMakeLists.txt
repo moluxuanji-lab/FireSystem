@@ -5,6 +5,8 @@ set(APP_TARGET ${PROJECT_NAME}App)
 qt_add_library(${CORE_TARGET} STATIC
     core/I18nCatalog.h
     core/I18nCatalog.cpp
+    core/MaintenanceAdapters.h
+    core/MaintenanceAdapters.cpp
     core/VirtualWorkbench.h
     core/VirtualWorkbench.cpp
     core/ProjectImage.cpp
@@ -177,9 +179,14 @@ install(SCRIPT ${deploy_script} COMPONENT App)
 # Local stdio-only companion; it links exactly the controller graph, image,
 # simulated links and protocol shared with the Zephyr native simulator.
 set(VIRTUAL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/app/src")
-add_executable(FireSystemVirtualController "${VIRTUAL_SOURCES}/standalone_sim.c" "${VIRTUAL_SOURCES}/sim_endpoint.c"
+add_executable(FireSystemVirtualController "${VIRTUAL_SOURCES}/standalone_sim.c" "${VIRTUAL_SOURCES}/board_identity.c" ../../common/preview/identity.c "${VIRTUAL_SOURCES}/sim_endpoint.c"
     ../../common/preview/scan.c ../../common/preview/image.c ../../common/preview/link.c)
 target_include_directories(FireSystemVirtualController PRIVATE ../../common/preview)
 set_target_properties(FireSystemVirtualController PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_dependencies(${APP_TARGET} FireSystemVirtualController)
-install(TARGETS FireSystemVirtualController RUNTIME DESTINATION ${APP_INSTALL_BINDIR} COMPONENT App)
+if(APPLE)
+    add_custom_command(TARGET ${APP_TARGET} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:FireSystemVirtualController> $<TARGET_FILE_DIR:${APP_TARGET}>)
+else()
+    install(TARGETS FireSystemVirtualController RUNTIME DESTINATION ${APP_INSTALL_BINDIR} COMPONENT App)
+endif()

@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QProcess>
 #include <QVariantMap>
 #include <QVariantList>
@@ -13,14 +14,17 @@ public:
     ~VirtualWorkbench();
     QVariantMap perform(const QString &verb,const QVariantMap &args,const QJsonObject &project);
     QVariantMap snapshot() const;
+    QJsonObject journal() const;
     void close();
 private:
     QVariantMap exchange(const QByteArray &cmd);
     QVariantMap observe(const QString &kind,const QVariantMap &result);
     QProcess child;
     QVariantList audit;
+    QElapsedTimer wall;
+    QJsonObject appliedGraph;
     QVariantMap imageStatus,identity,lastLinks;
-    QString targetProject,firmwareDigest;
+    QString targetProject,targetName,targetDigest,firmwareDigest;
     QByteArray firmware;
     quint64 seq=0,drops=0;
 };

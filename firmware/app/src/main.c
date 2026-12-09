@@ -26,6 +26,8 @@ int main(void)
     }
     fs_sim_exit(0);
 #else
+    extern bool fs_board_uid(char *out,size_t cap);
+    char uid[65];fs_board_uid(uid,sizeof uid);printk("FireSystem board identity: uid=%s\n",uid);
     printk("FireSystem: no commissioned workflow; no physical actions enabled.\n");
 #endif
     return 0;

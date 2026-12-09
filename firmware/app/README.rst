@@ -1,33 +1,13 @@
-.. zephyr:code-sample:: hello_world
-   :name: Hello World
+FireSystem controller
+#####################
 
-   Print "Hello World" to the console.
+The Zephyr native simulator runs engineering projects from the Qt workbench.
+It shares the scan kernel, image decoder and input-quality rules with the
+desktop. Profiles carry mappings, logic, alarm and log actions, simulated
+Ethernet/CAN/RS-485 settings. Project names never select code paths.
+Other targets stay uncommissioned and cannot control physical outputs.
+A board that enables Zephyr HWINFO can use the read-only hardware UID adapter.
+The native simulator has no physical chip UID.
 
-Overview
-********
-
-A simple sample that can be used with any :ref:`supported board <boards>` and
-prints "Hello World" to the console.
-
-Building and Running
-********************
-
-This application can be built and executed on QEMU as follows:
-
-.. zephyr-app-commands::
-   :zephyr-app: samples/hello_world
-   :host-os: unix
-   :board: qemu_x86
-   :goals: run
-   :compact:
-
-To build for another board, change "qemu_x86" above to that board's name.
-
-Sample Output
-=============
-
-.. code-block:: console
-
-    Hello World! x86
-
-Exit QEMU by pressing :kbd:`CTRL+A` :kbd:`x`.
+Use Zephyr v4.5.0 and Qt 6.8+. See sim/README.md for exact build/replay commands.
+Simulation evidence is not a commissioning or functional-safety result.

@@ -33,3 +33,32 @@ long-running physical controller qualification is implied. Repeated samples with
 and out-of-range input indexes are rejected. No arbitrary shell commands.
 Output reports audit records and explicit OK/ERR. At scan conflict prior output
 expirations still occur; new actions do not. Each install starts a new clock.
+
+### Complete profiles
+FSC1 wraps the graph and simulated communications. Configuration timeout,
+interruption or corrupt data retain the existing generation. The DHCP fixture
+uses a documentation-only lease. Simulated restart keeps RAM; it is not a
+power-loss or physical Flash test. The run command advances 1..2,000 scans on
+the controller's own clock without any desktop polling. can-frame and can-last
+run inside the separate virtual device; a filtered frame does not replace a
+previously accepted payload. No CAN transmission occurs on a real bus.
+
+Have tst_settings_ui export both configurations via FIRESYSTEM_QML_EVIDENCE_DIR.
+Run the following with those exports, not substitutes from the source directory:
+
+    python3 firmware/app/sim/test_profiles.py --desktop EXE --controller NATIVE --profiles GUI_DIR --evidence profiles.json
+    python3 firmware/app/sim/test_gui_projects.py --desktop EXE --controller NATIVE --profiles GUI_DIR --evidence cycle.json
+    python3 firmware/app/sim/test_links.py --desktop EXE --controller NATIVE --evidence links.json
+
+### Maintenance boundaries
+The desktop launches only its packaged stdio-only virtual controller. The J-Link
+adapter constructs a bounded [SEGGER Commander](https://kb.segger.com/J-Link_Commander)
+batch plan with fixed staging filenames, verify and byte readback; only a fake
+runner is registered. A compatible physical device, Flash layout and driver
+remain to be separately verified. The CAN adapter uses typed classic frames and
+validates ID representation, DLC and bitrate, with independent controller readback.
+Real ZLG model and SDK are unconfirmed; consult the
+[manufacturer's SDK and manual](https://www.zlg.cn/index.php/can/down/down/id/39.html).
+The terminal uses a restricted [RFC 854 Telnet NVT](https://www.rfc-editor.org/rfc/rfc854.html)
+decoder (CR/LF, CR/NUL, escaped IAC, fragmented negotiation), in-memory peer and
+declared read-only commands. It is neither a live TCP connection nor an OS shell.

@@ -20,6 +20,8 @@ AbstractButton {
             : button.down || button.hovered ? WorkbenchStyle.hover : WorkbenchStyle.panel
         border.color: button.primary || button.visualFocus ? WorkbenchStyle.accent : WorkbenchStyle.line
         border.width: button.visualFocus ? 2 : 1
+        Rectangle {anchors.fill:parent;anchors.margins:3;radius:3;color:"transparent"
+            visible:button.visualFocus;border.width:2;border.color:button.primary?(FluTheme.dark?"#10161d":"#ffffff"):WorkbenchStyle.ink}
     }
     contentItem: Text {
         id: label

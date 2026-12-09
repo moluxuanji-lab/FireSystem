@@ -35,7 +35,7 @@ fsd_result fsc_apply(fsc_station *s,const uint8_t *buf,size_t n,fsc_effect effec
     if(effect==FSC_INTERRUPTED)return FSD_INTERRUPTED;
     if(effect!=FSC_APPLY)return FSD_BAD_IMAGE;
     const fsd_result r=fsd_install(&s->board,buf+graph_at,gn);if(r!=FSD_OK)return r;
-    s->links=c;s->commissioned=true;s->digest=get(buf+n-4);memmove(s->saved,buf,n);s->saved_len=n;return FSD_OK;
+    s->links=c;s->commissioned=true;s->received=false;s->digest=get(buf+n-4);memmove(s->saved,buf,n);s->saved_len=n;return FSD_OK;
 }
 bool fsc_can(const fsc_config *c,uint32_t id,bool ext,uint32_t rate){
     if(!c||rate!=c->can_rate||id>(ext?0x1fffffffU:0x7ffU))return false;

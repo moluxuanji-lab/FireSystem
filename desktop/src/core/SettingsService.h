@@ -30,6 +30,7 @@ class SettingsService : public QObject
     Q_OBJECT
 
     Q_PROPERTY(QVariantMap virtualBench READ virtualBench NOTIFY virtualBenchChanged)
+    Q_PROPERTY(QString activeProjectDigest READ activeProjectDigest NOTIFY offlineProjectChanged)
     Q_PROPERTY(int draftEpoch READ draftEpoch NOTIFY offlineProjectChanged)
     Q_PROPERTY(QVariantMap activeOfflineProject READ activeOfflineProject NOTIFY offlineProjectChanged)
     Q_PROPERTY(QObject *i18n READ i18n CONSTANT)
@@ -131,11 +132,15 @@ public:
     Q_INVOKABLE void keepUiDraft(const QString &page,int epoch,const QVariantMap &fields);
     Q_INVOKABLE QVariantMap uiDraft(const QString &page) const;
     QVariantMap activeOfflineProject() const;
+    QString activeProjectDigest() const;
+    Q_INVOKABLE QVariantMap applyProjectDomain(const QString &domain,const QVariantMap &value);
     Q_INVOKABLE QVariantMap activateOfflineProject(const QVariantMap &project);
     Q_INVOKABLE QVariantMap importOfflineProject(const QUrl &url);
     Q_INVOKABLE QVariantMap exportOfflineProject(const QUrl &url, const QVariantMap &project) const;
     Q_INVOKABLE QVariantList simulationTemplates() const;
     Q_INVOKABLE QVariantMap readSimulationTemplate(const QString &id) const;
+    Q_INVOKABLE QVariantMap canonicalWorkflow(const QVariantMap &workflow) const;
+    Q_INVOKABLE QVariantMap exportVirtualJournal(const QUrl &url) const;
     Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
     Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
@@ -200,6 +205,7 @@ signals:
     void toastRequested(const QString &message, const QString &kind);
 
 private:
+    QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);
     struct PendingSettingsImport {
         QJsonArray accounts;
         bool hasAppearance = false;

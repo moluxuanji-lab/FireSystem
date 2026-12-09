@@ -10,6 +10,7 @@ typedef struct {
     uint8_t allowed,bits,parity,stop;
 } fsc_config;
 typedef struct {fsd_device board;fsc_config links;bool commissioned;
+    bool received,frame_ext;uint32_t frame_id;uint8_t frame_len,frame_data[8];
     uint8_t saved[FSC_LIMIT];size_t saved_len;uint32_t digest;} fsc_station;
 typedef enum {FSC_APPLY,FSC_TIMEOUT,FSC_INTERRUPTED} fsc_effect;
 void fsc_init(fsc_station *s);

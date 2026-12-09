@@ -1,4 +1,6 @@
 #include "SettingsService.h"
+#include "ProjectImage.h"
+#include <QCryptographicHash>
 #include "SimulationJournal.h"
 #include "WorkflowPreview.h"
 #include "OfflineProject.h"
@@ -270,11 +272,29 @@ QVariantMap SettingsService::activeOfflineProject() const
 
 QVariantMap SettingsService::activateOfflineProject(const QVariantMap &project)
 {
+    return replaceProject(QJsonObject::fromVariantMap(project),{});
+}
+QString SettingsService::activeProjectDigest() const
+{
+    const auto image=compileSimulationProject(QJsonObject::fromVariantMap(activeOfflineProject()));
+    return image.isEmpty()?QString():QString::fromLatin1(QCryptographicHash::hash(image,QCryptographicHash::Sha256).toHex());
+}
+QVariantMap SettingsService::applyProjectDomain(const QString &domain,const QVariantMap &value)
+{
+    auto current=QJsonObject::fromVariantMap(activeOfflineProject());
+    if(domain=="graph")current["workflow"]=QJsonObject::fromVariantMap(value);
+    else if(domain=="project"){
+        const auto workflow=current.value("workflow");current=QJsonObject::fromVariantMap(value);current["workflow"]=workflow;
+    }else return {{"ok",false},{"error",QStringLiteral("未知编辑区域")}};
+    return replaceProject(current,domain);
+}
+QVariantMap SettingsService::replaceProject(const QJsonObject &data,const QString &consumedDomain)
+{
     if (!pageAvailable(QStringLiteral("config"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
-    const auto data = QJsonObject::fromVariantMap(project);
-    const auto reason = OfflineProject::error(data);
-    if (!reason.isEmpty()) return {{"ok", false}, {"error", reason}};
-    ++m_draftEpoch;m_uiDrafts.clear();m_activeProject = data;
+    const auto reason=OfflineProject::error(data);if(!reason.isEmpty())return {{"ok",false},{"error",reason}};
+    if(consumedDomain.isEmpty()){++m_draftEpoch;m_uiDrafts.clear();}
+    else m_uiDrafts.remove(consumedDomain);
+    m_activeProject=data;
     emit offlineProjectChanged();
     return {{"ok", true}};
 }
@@ -320,6 +340,21 @@ QVariantMap SettingsService::readSimulationTemplate(const QString &id) const
     if(!reason.isEmpty())return {{"ok",false},{"error",reason}};
     return {{"ok",true},{"project",p.toVariantMap()}};
 }
+QVariantMap SettingsService::canonicalWorkflow(const QVariantMap &w) const
+{
+    if(!unlocked())return {};
+    return w.value("format")=="firesystem.scan-graph"?w:WorkflowPreview::asGraph(QJsonObject::fromVariantMap(w)).toVariantMap();
+}
+
+QVariantMap SettingsService::exportVirtualJournal(const QUrl &url) const
+{
+    if(!unlocked())return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
+    const auto path=allowedLocalPath(url);QString reason;
+    if(path.isEmpty()||!writeJsonFile(path,m_virtualBench.journal(),&reason))
+        return {{"ok",false},{"error",reason.isEmpty()?QStringLiteral("需要本地日志路径"):reason}};
+    return {{"ok",true}};
+}
+
 QVariantMap SettingsService::simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const
 {
     if(!pageAvailable(QStringLiteral("workflow")))return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};

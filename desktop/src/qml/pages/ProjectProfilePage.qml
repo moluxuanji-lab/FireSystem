@@ -58,7 +58,7 @@ WorkbenchPage {
     function applyForm() {
         const p=readForm()
         if (!p) { setMessage(false,"CAN 参数或允许 ID 无效"); return false }
-        const r=service.activateOfflineProject(p)
+        const r=service.applyProjectDomain("project",p)
         setMessage(r.ok,r.ok ? "已应用到本地模拟工程" : r.error)
         if(r.ok)owningEpoch=service.draftEpoch
         return r.ok

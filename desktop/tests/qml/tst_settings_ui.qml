@@ -416,9 +416,16 @@ TestCase {
         // Load a catalog-created project rather than assuming a user has authored one already.
         svc.navigateTo("config");findChild(loader.item,"applyTemplate").clicked()
         svc.navigateTo("monitor");button("benchInstall");verify(!!svc.virtualBench.targetProject);button("benchStatus");verify(svc.virtualBench.status.rows.length>0)
+        findChild(loader.item,"benchValue").value=80;button("benchSample");button("benchRun")
+        verify(svc.virtualBench.status.rows.some(r=>r.logical && r.physical && r.known))
+        const archive=SettingsTestFactory.newTempFileUrl("virtual.simlog.json")
+        verify(svc.exportVirtualJournal(archive).ok);const saved=svc.openSimulationJournal(archive);verify(saved.ok);verify(saved.records.some(r=>r.event==="run"))
+        svc.navigateTo("config");findChild(loader.item,"projectTemplate").currentIndex=1;findChild(loader.item,"applyTemplate").clicked()
+        svc.navigateTo("monitor");verify(loader.item.mismatch);verify(!!svc.virtualBench.status.capturedUtc)
+        button("benchInstall");verify(!loader.item.mismatch);verify(!svc.virtualBench.status.capturedUtc)
         svc.navigateTo("upgrade");button("benchProgram");const hash=svc.virtualBench.firmwareSha256;compare(hash.length,64)
         findChild(loader.item,"benchOutcome").currentIndex=2;button("benchProgram");verify(loader.item.rejected);compare(svc.virtualBench.firmwareSha256,hash)
-        svc.navigateTo("protocol");findChild(loader.item,"benchOutcome").currentIndex=0
+        svc.navigateTo("protocol");compare(findChild(loader.item,"benchOutcome").currentIndex,0)
         button("benchCan");verify(!loader.item.rejected);button("benchSerial")
         svc.navigateTo("terminal");findChild(loader.item,"benchTerminalLine").text="id";button("benchTerminalSend");verify(loader.item.latest.indexOf("uid=unavailable")>=0)
         findChild(loader.item,"benchTerminalLine").text="unrecognized";button("benchTerminalSend");verify(loader.item.rejected)
@@ -432,6 +439,14 @@ TestCase {
         svc.navigateTo("graph-designer");const p=loader.item;findChild(p,"graphReplay").clicked();verify(p.result!==null)
         findChild(p,"graphAppend").clicked();verify(p.result===null);verify(p.notice.indexOf("重新回放")>=0)
         svc.navigateTo("config");compare(findChild(loader.item,"offlineProjectName").text,"跨页未应用的名称");compare(svc.activeOfflineProject.name,original)
+        svc.navigateTo("graph-designer");const g=loader.item;const spin=findChild(g,"graphScan");spin.value=101;spin.valueModified()
+        svc.navigateTo("config");findChild(loader.item,"applyOfflineProfile").clicked()
+        svc.navigateTo("graph-designer");compare(loader.item.graph.scanMs,101)
+        // The reverse path must not consume an unapplied project form either.
+        svc.navigateTo("config");findChild(loader.item,"offlineProjectName").text="要保留的参数页草稿"
+        svc.navigateTo("graph-designer");verify(loader.item.applyGraph());svc.navigateTo("config")
+        compare(findChild(loader.item,"offlineProjectName").text,"要保留的参数页草稿")
+
     }
     function test_build_two_graphs_from_empty_controls() {
         const svc=SettingsTestFactory.createService()
@@ -488,6 +503,7 @@ TestCase {
             compare(archive,expected,template.id+" differs from GUI-built profile")
             const evidence=SettingsTestFactory.evidenceDir()
             if(evidence){
+                wait(3250) // allow the unrelated license toast to disappear before capturing evidence
                 verify(svc.exportOfflineProject("file://"+evidence+"/"+template.id+".json",form.readForm()).ok)
                 svc.navigateTo("graph-designer");const graphPage=loader.item;graphPage.select("nodes",Math.min(2,g.nodes.length-1))
                 for(const dim of [[1280,780,"light"],[720,500,"dark"]]){

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
+extern bool fs_board_uid(char *out,size_t cap);
 static uint8_t encoded[FSC_LIMIT]; /* single native_sim session */
 static int nibble(char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;if(c>='A'&&c<='F')return c-'A'+10;return -1;}
 static bool number(const char *s,uint32_t lim,uint32_t *n){
@@ -20,12 +21,37 @@ static void result(fsd_result r,fs_sim_emit emit){
     static const char *const msg[]={"OK","ERR image","ERR no-profile","ERR input","ERR time","ERR duplicate","ERR active","ERR graph-conflict","ERR empty","ERR capability","ERR timeout","ERR interrupted"};
     emit((unsigned)r<sizeof msg/sizeof *msg?msg[r]:"ERR state");
 }
+/* The simulated station owns scan timing and decisions. One bounded run can
+ * proceed autonomously after a single command while the desktop is absent. */
+static fsd_result advance(fsd_device *d,uint32_t now,bool stamp,fs_sim_emit out){
+    uint32_t stale=0;fsp_events events;char buf[110];
+    fsd_result r=fsd_advance(d,now,&events,&stale);
+        if(stamp&&events.count){snprintf(buf,sizeof buf,"SCAN time=%lu",(unsigned long)now);out(buf);}
+        if((r==FSD_OK||r==FSD_GRAPH)&&d->scan_gap)out("AUDIT scan-gap prior-samples=unknown continuous-windows=reset");
+        for(unsigned i=0;i<FSP_INPUTS;++i)if(stale&(UINT32_C(1)<<i)){snprintf(buf,sizeof buf,"AUDIT stale time=%lu input=%u",(unsigned long)now,i);out(buf);}
+        for(unsigned i=0;i<events.count;++i){
+            snprintf(buf,sizeof buf,"AUDIT %s time=%lu index=%u",events.data[i].expired?"expired":"action",
+                 (unsigned long)now,(unsigned)events.data[i].index);out(buf);
+        }
+        const fsp_profile *g=fsd_active(d);
+        for(unsigned i=0;g&&i<events.count;++i){
+            const unsigned j=events.data[i].index;
+            if(events.data[i].expired){snprintf(buf,sizeof buf,"OUTPUT-END physical=%s",g->output_pin[j]);out(buf);continue;}
+            const fsp_action *action=&g->p.act[j];
+            if(action->op==FSP_PULSE){snprintf(buf,sizeof buf,"OUTPUT-START physical=%s durationMs=%lu",g->output_pin[action->target],(unsigned long)action->duration_ms);out(buf);}
+            else if(action->op==FSP_STOP){snprintf(buf,sizeof buf,"OUTPUT-STOP physical=%s",g->output_pin[action->target]);out(buf);}
+            else if(action->op==FSP_ALARM||action->op==FSP_CUSTOM_LOG){
+                snprintf(buf,sizeof buf,"%s code=%s",action->op==FSP_ALARM?"ALARM":"CUSTOM",g->annotation[j]);out(buf);}
+        }
+        if(r==FSD_GRAPH)out("AUDIT conflict new-actions=rejected expirations=committed");
+    return r;
+}
 bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
     fsd_device *d=&station->board;char *w[5]={0};unsigned n=0;char *p=line;char buf[110];
     while(*p){while(*p==' ')++p;if(!*p)break;if(n==5){out("ERR syntax");return true;}w[n++]=p;while(*p&&*p!=' ')++p;if(*p)*p++=0;}
     if(!n){out("ERR syntax");return true;}
     if(!strcmp(w[0],"end")&&n==1){out("BYE");return false;}
-    if(!strcmp(w[0],"id")&&n==1){out("ID FSSIM/1 chip=simulated uid=unavailable io=memory commands=install,sample,offline,tick,status");return true;}
+    if(!strcmp(w[0],"id")&&n==1){char uid[65];fs_board_uid(uid,sizeof uid);snprintf(buf,sizeof buf,"ID FSSIM/1 chip=simulated uid=%s io=memory",uid);out(buf);return true;}
     if(!strcmp(w[0],"caps")&&n==1){out("CAPS virtual-board/1 analog=AI1..32,CAN.A1..16 digital=DI1..32,CAN.D1..16 DO1..8=60000ms DO9..16=10000ms");out("OK");return true;}
     if(!strcmp(w[0],"links")&&n==1){
         if(!station->commissioned){out("ERR no-project");return true;}
@@ -38,6 +64,25 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
     if(!strcmp(w[0],"restart-sim")&&n==1){
         if(!station->commissioned){out("ERR no-project");return true;}
         result(fsc_apply(station,station->saved,station->saved_len,FSC_APPLY),out);return true;
+    }
+    if(!strcmp(w[0],"can-frame")&&n==5){
+        uint32_t id,rate;const bool ext=!strcmp(w[1],"ext");const char *data=w[4];
+        if(!station->commissioned){out("ERR no-project");return true;}
+        const size_t length=!strcmp(data,"-")?0:strlen(data);
+        if((!ext&&strcmp(w[1],"std"))||!number(w[2],ext?0x1fffffffU:0x7ffU,&id)||!number(w[3],1000000,&rate)||
+           length%2||length>16){out("ERR syntax");return true;}
+        uint8_t bytes[8]={0};for(size_t i=0;i<length/2;++i){
+            const int a=nibble(data[2*i]),b=nibble(data[2*i+1]);if(a<0||b<0){out("ERR data");return true;}bytes[i]=(uint8_t)(16*a+b);}
+        if(!fsc_can(&station->links,id,ext,rate)){out("FRAME filtered");out("OK");return true;}
+        station->received=true;station->frame_id=id;station->frame_ext=ext;station->frame_len=(uint8_t)(length/2);
+        memcpy(station->frame_data,bytes,sizeof bytes);out("FRAME accepted");out("OK");return true;
+    }
+    if(!strcmp(w[0],"can-last")&&n==1){
+        if(!station->received){out("ERR no-frame");return true;}
+        static const char digits[]="0123456789ABCDEF";char bytes[17]={0};
+        for(unsigned i=0;i<station->frame_len;++i){bytes[2*i]=digits[station->frame_data[i]>>4];bytes[2*i+1]=digits[station->frame_data[i]&15];}
+        snprintf(buf,sizeof buf,"CAN-LAST format=%s id=%lu length=%u payload=%s",station->frame_ext?"ext":"std",
+            (unsigned long)station->frame_id,station->frame_len,station->frame_len?bytes:"-");out(buf);out("OK");return true;
     }
     if(!strcmp(w[0],"can-rx")&&n==4){
         uint32_t id,rate;const bool ext=!strcmp(w[1],"ext");
@@ -74,27 +119,19 @@ bool fs_sim_dispatch(fsc_station *station,char *line,fs_sim_emit out){
         }
         result(fsd_sample(d,idx,valid,v),out);return true;
     }
+    if(!strcmp(w[0],"run")&&n==2){
+        uint32_t count=0;if(!number(w[1],2000,&count)||!count){out("ERR count");return true;}
+        const fsp_profile *g=fsd_active(d);if(!g){out("ERR no-profile");return true;}
+        for(uint32_t i=0;i<count;++i){
+            uint32_t now=d->state.initialized?d->state.last_ms+g->scan_ms:0;
+            const fsd_result r=advance(d,now,true,out);
+            if(r!=FSD_OK){result(r,out);return true;}
+        }
+        snprintf(buf,sizeof buf,"RUN scans=%lu time=%lu",(unsigned long)count,(unsigned long)d->state.last_ms);out(buf);out("OK");return true;
+    }
     if(!strcmp(w[0],"tick")&&n==2){
-        uint32_t now=0,stale=0;fsp_events events;if(!number(w[1],UINT32_MAX,&now)){out("ERR time");return true;}
-        fsd_result r=fsd_advance(d,now,&events,&stale);
-        if((r==FSD_OK||r==FSD_GRAPH)&&d->scan_gap)out("AUDIT scan-gap prior-samples=unknown continuous-windows=reset");
-        for(unsigned i=0;i<FSP_INPUTS;++i)if(stale&(UINT32_C(1)<<i)){snprintf(buf,sizeof buf,"AUDIT stale time=%lu input=%u",(unsigned long)now,i);out(buf);}
-        for(unsigned i=0;i<events.count;++i){
-            snprintf(buf,sizeof buf,"AUDIT %s time=%lu index=%u",events.data[i].expired?"expired":"action",
-                 (unsigned long)now,(unsigned)events.data[i].index);out(buf);
-        }
-        const fsp_profile *g=fsd_active(d);
-        for(unsigned i=0;g&&i<events.count;++i){
-            const unsigned j=events.data[i].index;
-            if(events.data[i].expired){snprintf(buf,sizeof buf,"OUTPUT-END physical=%s",g->output_pin[j]);out(buf);continue;}
-            const fsp_action *action=&g->p.act[j];
-            if(action->op==FSP_PULSE){snprintf(buf,sizeof buf,"OUTPUT-START physical=%s durationMs=%lu",g->output_pin[action->target],(unsigned long)action->duration_ms);out(buf);}
-            else if(action->op==FSP_STOP){snprintf(buf,sizeof buf,"OUTPUT-STOP physical=%s",g->output_pin[action->target]);out(buf);}
-            else if(action->op==FSP_ALARM||action->op==FSP_CUSTOM_LOG){
-                snprintf(buf,sizeof buf,"%s code=%s",action->op==FSP_ALARM?"ALARM":"CUSTOM",g->annotation[j]);out(buf);}
-        }
-        if(r==FSD_GRAPH)out("AUDIT conflict new-actions=rejected expirations=committed");
-        result(r,out);return true;
+        uint32_t now=0;if(!number(w[1],UINT32_MAX,&now)){out("ERR time");return true;}
+        result(advance(d,now,false,out),out);return true;
     }
     if(!strcmp(w[0],"status")&&n==1){
         const fsp_profile *g=fsd_active(d);if(!g){result(FSD_NO_PROFILE,out);return true;}

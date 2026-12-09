@@ -30,7 +30,7 @@ WorkbenchPage {
         if(v!==null && typeof v==="object"){let x={};for(const k of Object.keys(v).sort())x[k]=canonical(v[k]);return x}
         return v
     }
-    readonly property var activeWorkflow:service ? service.activeOfflineProject.workflow : null
+    readonly property var activeWorkflow:service ? service.canonicalWorkflow(service.activeOfflineProject.workflow||{}) : null
     readonly property bool graphDirty:!activeWorkflow || JSON.stringify(canonical(graph))!==JSON.stringify(canonical(activeWorkflow))
     readonly property var captions:({ge:"大于或等于",eq:"等于",valid:"有效输入",flag:"标志状态",output:"输出状态",outputAge:"输出已持续",and:"并且",or:"或者",not:"取反",held:"连续成立",alarm:"报警",log:"自定义日志",pulse:"限时输出",stop:"收回输出",set:"设置标志",clear:"清除标志"})
     function formula(n){
@@ -112,8 +112,7 @@ WorkbenchPage {
     function applyGraph() {
         const r=service.graphValidation(graph)
         if(!r.ok){invalid=true;notice=t("流程图无效")+" · "+(r.location || r.error);return false}
-        const p=copy(service.activeOfflineProject);p.workflow=copy(graph)
-        const a=service.activateOfflineProject(p)
+        const a=service.applyProjectDomain("graph",graph)
         if(a.ok)owningEpoch=service.draftEpoch;invalid=!a.ok;notice=a.ok?t("已应用到离线工程"):a.error;return a.ok
     }
     function clearGraph() {undoDraft={graph:copy(graph),frames:copy(frames)};graph=blank();frames=[];result=null;selected=-1;notice="";invalid=false}
@@ -122,7 +121,7 @@ WorkbenchPage {
         invalid=!result.ok;notice=result.ok?t("离线回放完成"):(result.error+" · "+(result.location||""))
     }
     function restore() {
-        const w=service ? service.activeOfflineProject.workflow : null
+        const w=activeWorkflow
         if(w && w.format==="firesystem.scan-graph")graph=copy(w)
         else graph=blank()
         owningEpoch=service?service.draftEpoch:-1
@@ -152,7 +151,7 @@ WorkbenchPage {
         Layout.fillWidth:true;title:page.t("图形连接");glyph:"flow"
         Text {visible:!diagram.items.length;color:WorkbenchStyle.muted;text:page.t("添加条件节点和动作后，这里显示它们的连线。")}
         Text {Layout.fillWidth:true;color:WorkbenchStyle.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText
-            text:diagram.selectedIndex<0?page.t("选择节点，仅显示它的直接连线。Tab 选择，左右键切换。"):
+            text:!diagram.items[diagram.selectedIndex]?page.t("选择节点，仅显示它的直接连线。Tab 选择，左右键切换。"):
                 diagram.items[diagram.selectedIndex].id+"  ·  "+page.formula(diagram.items[diagram.selectedIndex])}
         Flickable {
             id:diagram; objectName:"graphCanvas"; Layout.fillWidth:true;Layout.preferredHeight:Math.min(290,Math.max(64,contentHeight))
@@ -166,9 +165,14 @@ WorkbenchPage {
             function refs(i){if(i<0||i>=items.length)return [];const n=items[i];return n.group==="actions"?[n.when]:[n.a,n.b].filter(x=>!!x)}
             function related(i){if(selectedIndex<0||selectedIndex>=items.length||i===selectedIndex)return true;return refs(i).includes(items[selectedIndex].id)||refs(selectedIndex).includes(items[i].id)}
             function choose(i){if(i<0||i>=items.length)return;const row=items[i];page.select(row.group,row.group==="nodes"?i:i-page.graph.nodes.length)
-                const target=cards.itemAt(i);if(target)target.forceActiveFocus()
+                diagram.forceActiveFocus()
                 if(ypos(i)<contentY)contentY=ypos(i);if(ypos(i)+44>contentY+height)contentY=Math.min(contentHeight-height,ypos(i)+44-height)}
             function origin(ref){return page.graph.nodes.findIndex(n=>n.id===ref)}
+            activeFocusOnTab:true
+            Keys.onPressed:e=>{let delta=0;if(e.key===Qt.Key_Left)delta=-1;else if(e.key===Qt.Key_Right)delta=1
+                else if(e.key===Qt.Key_Up)delta=-columns;else if(e.key===Qt.Key_Down)delta=columns;else return
+                if(items.length)choose(Math.max(0,Math.min((selectedIndex<0?0:selectedIndex)+delta,items.length-1)));e.accepted=true}
+            onActiveFocusChanged:if(activeFocus&&selectedIndex<0&&items.length)choose(0)
             ScrollBar.vertical: ScrollBar {}
             Canvas {
                 id:edges;width:diagram.contentWidth;height:diagram.contentHeight
@@ -188,10 +192,6 @@ WorkbenchPage {
                 Rectangle {
                     id:graphCard;required property int index;required property var modelData
                     x:diagram.xpos(index);y:diagram.ypos(index);width:144;height:43;radius:5
-                    activeFocusOnTab:true
-                    Keys.onPressed:e=>{if(e.key===Qt.Key_Left||e.key===Qt.Key_Right){diagram.choose(Math.max(0,Math.min(index+(e.key===Qt.Key_Right?1:-1),diagram.items.length-1)));e.accepted=true}
-                        else if(e.key===Qt.Key_Space||e.key===Qt.Key_Return){diagram.choose(index);e.accepted=true}}
-                    onActiveFocusChanged:if(activeFocus && diagram.selectedIndex!==index)diagram.choose(index)
                     border.width:diagram.selectedIndex===index?2:1
                     border.color:diagram.selectedIndex===index?WorkbenchStyle.accent:WorkbenchStyle.line
                     color:modelData.group==="actions"?WorkbenchStyle.tint:WorkbenchStyle.panel

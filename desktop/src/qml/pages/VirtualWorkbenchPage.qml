@@ -23,21 +23,27 @@ WorkbenchPage {
         latest=r.ok?(r.lines?r.lines.join("\n"):r.readbackSha256?"读回 SHA-256："+r.readbackSha256:"完成"):String(r.error)
         return r
     }
-    function mode(){return ["ok","failure","timeout"][outcome.currentIndex]||"ok"}
+    function mode(){return ["ok","failure","timeout","missing","cancel","unplug"][outcome.currentIndex]||"ok"}
     function fmt(r){return r.lines?r.lines.join("\n"):r.error||r.readbackSha256||"完成"}
-    onRouteChanged:{latest="";rejected=false}
+    readonly property bool mismatch:!!bench.targetProject && service && (bench.targetProject!==service.activeOfflineProject.projectId || bench.targetDigest!==service.activeProjectDigest)
+    onRouteChanged:{latest="";rejected=false;if(outcome)outcome.currentIndex=0}
     PageHeader { service:page.service;parentLabel:page.route==="protocol"?"工程配置":"维护工作台";pageTitle:page.title }
     SectionCard {
         Layout.fillWidth:true;title:"隔离模拟会话";glyph:"network"
-        Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:"只连接本地虚拟控制器。不会打开串口、访问网络、连接调试探针或更改物理设备。"}
-        KeyValueList {Layout.fillWidth:true;items:[
-            {label:"连接",value:page.online?"已连接 · 本地模拟":"未连接"},
-            {label:"桌面工程",value:page.service?page.service.activeOfflineProject.name:"—"},
-            {label:"控制器已载入",value:page.bench.targetProject||"—"}]}
+        Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.ink;font.weight:Font.DemiBold
+            text:(page.online?"已连接 · 本地模拟":"未连接 · 本地模拟")+"    桌面："+(page.service?page.service.activeOfflineProject.name:"—")}
+        Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:page.mismatch?WorkbenchStyle.danger:WorkbenchStyle.muted
+            text:page.mismatch?"桌面工程已改变；下方是上次装载的“"+page.bench.targetName+"”的快照，不是当前桌面工程。":"控制器："+(page.bench.targetName||"未载入工程")+"    ·    无物理连接"}
+        Text {visible:page.online&&!!page.bench.targetProject;Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted
+            text:"控制器版本 "+(page.bench.targetDigest||"").slice(0,12)+"    当前桌面版本 "+(page.service?page.service.activeProjectDigest.slice(0,12):"—")}
         Flow {Layout.fillWidth:true;spacing:8
             WorkbenchButton {objectName:"benchConnect";text:page.online?"断开模拟":"启动模拟";primary:!page.online;onClicked:page.run(page.online?"disconnect":"start")}
             WorkbenchButton {objectName:"benchInstall";text:"载入当前工程到模拟器";disabled:!page.online;onClicked:page.run("install",{outcome:page.mode()})}
         }
+    }
+    component Receipt: Text {
+        Layout.fillWidth:true;visible:page.latest!=="";textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:page.rejected?WorkbenchStyle.danger:WorkbenchStyle.ink
+        text:(page.rejected?"本次未完成：":"本次回执：")+page.latest
     }
     SectionCard {
         Layout.fillWidth:true;visible:page.route==="monitor"||page.route==="overview";title:"身份与实时快照";glyph:"pulse"
@@ -50,8 +56,27 @@ WorkbenchPage {
             WorkbenchButton {text:"能力边界";disabled:!page.online;onClicked:page.run("terminal",{line:"caps"})}
             WorkbenchButton {text:"通信参数读回";disabled:!page.online;onClicked:page.run("links")}
         }
+        Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;wrapMode:Text.Wrap;text:page.bench.status?.capturedUtc?"快照读取于 "+page.bench.status.capturedUtc:"尚未读取快照"}
         Repeater {model:page.bench.status?.rows||[]
-            Text {required property var modelData;Layout.fillWidth:true;color:WorkbenchStyle.ink;text:modelData.type+" "+modelData.index+"    "+(modelData.known?String(modelData.value??modelData.command):"未知 · 无有效采样")}}
+            Text {required property var modelData;Layout.fillWidth:true;color:WorkbenchStyle.ink;text:(modelData.logical||modelData.type+" "+modelData.index)+(modelData.physical?" · "+modelData.physical:"")+"    "+(modelData.known?String(modelData.value??modelData.command):"未知 · 无有效采样")}}
+    }
+    SectionCard {
+        Layout.fillWidth:true;visible:page.route==="monitor";title:"执行离线工况";glyph:"flow"
+        Text {Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted;text:"暂存样本后由虚拟控制器自行推进扫描，不调用物理 I/O。未映射或过期样本不当成零。"}
+        GridLayout {Layout.fillWidth:true;columns:2
+            Text {text:"已装载的输入";color:WorkbenchStyle.ink}
+            WorkbenchComboBox {id:pins;objectName:"benchPins";Layout.fillWidth:true;model:(page.bench.inputMap||[]).map(x=>x.physical+" · "+x.id)}
+            Text {text:"样本值";color:WorkbenchStyle.ink}
+            RowLayout {FluSpinBox {id:sv;objectName:"benchValue";editable:true;from:-1000000;to:1000000} CheckBox {id:off;text:"无效 / 离线"}}
+            Text {text:"控制器扫描次数";color:WorkbenchStyle.ink}
+            FluSpinBox {id:steps;objectName:"benchScans";from:1;to:2000;value:1;editable:true}
+        }
+        Flow {Layout.fillWidth:true;spacing:6
+            WorkbenchButton {objectName:"benchSample";text:"暂存输入";disabled:!page.online||pins.currentIndex<0;onClicked:page.run("sample",{physical:page.bench.inputMap[pins.currentIndex].physical,value:sv.value,offline:off.checked})}
+            WorkbenchButton {objectName:"benchRun";text:"让模拟控制器执行";disabled:!page.online||!page.bench.targetProject;onClicked:{
+                const r=page.run("run",{scans:steps.value});if(r.ok)page.service.virtualAction("status",{})
+            }}
+        }
     }
     SectionCard {
         Layout.fillWidth:true;visible:page.route==="upgrade";title:"镜像校验与模拟编程";glyph:"up"
@@ -61,6 +86,7 @@ WorkbenchPage {
             WorkbenchButton {text:"选择 .bin";onClicked:file.open()}
             WorkbenchButton {objectName:"benchProgram";text:"模拟写入并校验";disabled:!page.online;primary:true;onClicked:page.run("program",{file:page.binaryFile,fixture:!page.binaryFile.toString(),outcome:page.mode()})}
         }
+        Receipt {}
         Text {Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;color:WorkbenchStyle.muted;text:"最后核实的镜像："+(page.bench.firmwareSha256||"—")}
         FileDialog {id:file;fileMode:FileDialog.OpenFile;nameFilters:["Firmware (*.bin)"];onAccepted:page.binaryFile=selectedFile}
     }
@@ -81,6 +107,8 @@ WorkbenchPage {
             if(!/^[0-9a-fA-F]{1,8}$/.test(canId.text)){page.rejected=true;page.latest="ID 须为十六进制";return}
             page.run("can",{id:parseInt(canId.text,16),extended:canType.currentIndex===1,payload:data.text,bitrate:rate.model[rate.currentIndex],outcome:page.mode()})
         }}
+        Receipt {}
+        WorkbenchButton {text:"从控制器读回最后接收帧";disabled:!page.online;onClicked:page.run("can-last")}
         Text {text:"RS-485 对端帧格式";color:WorkbenchStyle.ink;font.weight:Font.DemiBold}
         Flow {Layout.fillWidth:true;spacing:8
             WorkbenchComboBox {id:baud;model:[9600,19200,38400,57600,115200]}
@@ -98,10 +126,13 @@ WorkbenchPage {
             WorkbenchButton {id:submit;objectName:"benchTerminalSend";text:"执行只读命令";disabled:!page.online;onClicked:page.run("terminal",{line:line.text,outcome:page.mode()})}
         }
     }
+    Receipt {visible:page.route==="terminal"&&page.latest!==""}
     SectionCard {Layout.fillWidth:true;title:"回执与审计";glyph:"log"
+        FileDialog {id:exportDialog;fileMode:FileDialog.SaveFile;defaultSuffix:"json";nameFilters:["Simulation log (*.json)"];onAccepted:{const r=page.service.exportVirtualJournal(selectedFile);page.rejected=!r.ok;page.latest=r.ok?"模拟日志已导出":r.error}}
+        WorkbenchButton {objectName:"benchExport";text:"导出模拟审计日志";disabled:!(page.bench.events||[]).length;onClicked:exportDialog.open()}
         RowLayout {Layout.fillWidth:true
             Text {color:WorkbenchStyle.muted;text:"模拟结果注入"}
-            WorkbenchComboBox {id:outcome;objectName:"benchOutcome";Layout.fillWidth:true;model:["正常返回","模拟失败","模拟超时"]}
+            WorkbenchComboBox {id:outcome;objectName:"benchOutcome";Layout.fillWidth:true;model:["正常返回","模拟失败","模拟超时","模拟工具缺失","模拟取消","模拟拔出"]}
         }
         Text {objectName:"benchReceipt";Layout.fillWidth:true;visible:page.latest!=="";text:page.latest;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere;color:page.rejected?WorkbenchStyle.danger:WorkbenchStyle.ink}
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;wrapMode:Text.Wrap;text:"操作按发生顺序编号，仅显示最近 12 条。此会话已淘汰 "+(page.bench.omitted||0)+" 条。"}
