@@ -26,7 +26,14 @@ int main(void)
     p.act[2]=(fsp_action){FSP_PULSE,3,0,500};
     assert(fsp_reset(&p,&state)==FSP_OK);in[0].valid=true;
     assert(fsp_scan(&p,&state,in,1000,&e)==FSP_OK);before=state;
-    assert(fsp_scan(&p,&state,in,1100,&e)==FSP_CONFLICT && !e.count && !memcmp(&state,&before,sizeof state));
+    assert(fsp_scan(&p,&state,in,1100,&e)==FSP_CONFLICT && !e.count && !state.outputs[0] && !state.flags[0] && state.last_ms==1100);
+    // No new conflicting write, but an already due virtual indicator must end.
+    p.expr[0]=(fsp_node){FSP_GE,0,0,80};p.expr[1]=(fsp_node){FSP_EQ,1,0,1};
+    p.act[0]=(fsp_action){FSP_PULSE,0,0,50};p.act[1]=(fsp_action){FSP_FLAG_SET,1,0,0};p.act[2]=(fsp_action){FSP_FLAG_CLEAR,1,0,0};
+    assert(fsp_reset(&p,&state)==FSP_OK);in[1].value=0;
+    assert(fsp_scan(&p,&state,in,0,&e)==FSP_OK && state.outputs[0]);
+    in[1].value=1;assert(fsp_scan(&p,&state,in,50,&e)==FSP_CONFLICT && !state.outputs[0] && !state.flags[0] &&
+        e.count==1 && e.data[0].expired && e.data[0].index==0 && state.last_ms==50);
     puts("portable preview kernel: boundaries, quality, flag ordering, bounded pulses, rollback verified");
     return 0;
 }

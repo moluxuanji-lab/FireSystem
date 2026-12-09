@@ -53,6 +53,10 @@ void TestOfflineProject::formatsAndAddressValidation_data() {
     add("loopback","ethernet",network("127.0.0.1")); add("multicast","ethernet",network("224.0.0.1"));
     add("zero-mask","ethernet",network("192.168.10.2","0.0.0.0","")); add("unsupported-point-to-point","ethernet",network("192.168.10.2","255.255.255.254",""));
     add("bad-gateway","ethernet",network("192.168.10.2","255.255.255.0","192.168.11.1"));
+    add("multicast-gateway-large-subnet","ethernet",network("192.168.10.2","128.0.0.0","224.0.0.1"));
+    add("reserved-gateway-large-subnet","ethernet",network("10.0.0.2","128.0.0.0","0.0.0.1"));
+    add("loopback-gateway-large-subnet","ethernet",network("10.0.0.2","128.0.0.0","127.0.0.1"));
+    add("class-e-gateway-large-subnet","ethernet",network("192.168.10.2","128.0.0.0","240.0.0.1"));
     add("self-gateway","ethernet",network("192.168.10.2","255.255.255.0","192.168.10.2"));
 }
 void TestOfflineProject::formatsAndAddressValidation() {

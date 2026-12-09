@@ -31,17 +31,18 @@ std::optional<quint32> ipv4(const QJsonValue &s) {
     }
     return addr;
 }
+bool unicast(quint32 addr) {const auto first=addr>>24; return first!=0 && first!=127 && first<224;}
 bool ethernet(const QJsonObject &e) {
     if(e["mode"]==QJsonValue("dhcp")) return exact(e,{"mode"});
     if(e["mode"]!=QJsonValue("static")||!exact(e,{"mode","address","mask","gateway"}))return false;
     const auto ip=ipv4(e["address"]), mask=ipv4(e["mask"]);
-    if(!ip||!mask || (*ip>>24)==0 || (*ip>>24)==127 || (*ip>>24)>=224 || !e["gateway"].isString())return false;
+    if(!ip||!mask || !unicast(*ip) || !e["gateway"].isString())return false;
     const auto host=~*mask;
     // A conventional LAN with a contiguous mask and room for host addresses.
     if(*mask==0 || (host & (host+1))!=0 || host<3 || (*ip&host)==0 || (*ip&host)==host)return false;
     if(e["gateway"].toString().isEmpty())return true;
     const auto gw=ipv4(e["gateway"]);
-    return gw && *gw!=*ip && (*gw&*mask)==(*ip&*mask) && (*gw&host)!=0 && (*gw&host)!=host;
+    return gw && unicast(*gw) && *gw!=*ip && (*gw&*mask)==(*ip&*mask) && (*gw&host)!=0 && (*gw&host)!=host;
 }
 bool can(const QJsonObject &c) {
     if(!exact(c,{"bitrate","allow"}) || !in(c["bitrate"],{125000,250000,500000,1000000}) ||

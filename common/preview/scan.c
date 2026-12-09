@@ -50,6 +50,9 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
             next.outputs[i]=false;out.data[out.count++]=(fsp_event){true,(uint8_t)i};
         }
     }
+    /* Expirations are time obligations from prior successful scans, independent
+     * of today's configurable actions. Preserve them on action conflict. */
+    const unsigned expiry_count=out.count;
     for(unsigned i=0;i<p->nodes;++i) {
         const fsp_node *n=&p->expr[i]; int8_t v=0;
         switch(n->op){
@@ -79,11 +82,11 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
         if(!trigger)continue;
         if(a->op==FSP_PULSE) {
             // A second request must not silently extend an active pulse.
-            if(pulse[a->target]||next.outputs[a->target])return FSP_CONFLICT;
+            if(pulse[a->target]||next.outputs[a->target])goto conflict;
             pulse[a->target]=true;next.opened_ms[a->target]=now;next.duration_ms[a->target]=a->duration_ms;
         } else if(a->op==FSP_FLAG_SET||a->op==FSP_FLAG_CLEAR) {
             const int8_t desired=a->op==FSP_FLAG_SET?1:-1;
-            if(written_flags[a->target] && written_flags[a->target]!=desired)return FSP_CONFLICT;
+            if(written_flags[a->target] && written_flags[a->target]!=desired)goto conflict;
             written_flags[a->target]=desired;
         }
         out.data[out.count++]=(fsp_event){false,(uint8_t)i};
@@ -91,4 +94,11 @@ fsp_result fsp_scan(const fsp_program *p,fsp_state *s,const fsp_input *in,uint32
     for(unsigned i=0;i<p->outputs;++i) if(pulse[i])next.outputs[i]=true;
     for(unsigned i=0;i<p->flags;++i) if(written_flags[i])next.flags[i]=written_flags[i]>0;
     next.initialized=true;next.last_ms=now;*s=next;*events=out;return FSP_OK;
+conflict:
+    events->count=(uint8_t)expiry_count;
+    for(unsigned i=0;i<expiry_count;++i){events->data[i]=out.data[i];s->outputs[out.data[i].index]=false;}
+    /* A rejected scan breaks continuous confirmation rather than letting a
+     * subsequent scan bridge an interval of failed execution. */
+    memset(s->hold,0,sizeof s->hold); memset(s->values,-1,sizeof s->values);
+    s->initialized=true;s->last_ms=now;return FSP_CONFLICT;
 }

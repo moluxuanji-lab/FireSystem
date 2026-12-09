@@ -37,7 +37,8 @@ bool fsp_valid(const fsp_program *p);
 fsp_result fsp_reset(const fsp_program *p, fsp_state *s);
 /* One scan: expire pulse outputs, evaluate the DAG, collect rising-edge actions,
  * then apply flag/output writes together. Input validity is explicit. On error:
- * no state or events are committed. Program is immutable between reset and scan. */
+ * TIME/INVALID has no effect; a CONFLICT rejects all new actions, but the clock
+ * advances and any already due virtual output expirations are committed/reported. Program is immutable between reset and scan. */
 fsp_result fsp_scan(const fsp_program *p, fsp_state *s, const fsp_input *in,
                     uint32_t now_ms, fsp_events *events);
 #ifdef __cplusplus
