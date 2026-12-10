@@ -15,6 +15,9 @@ WorkbenchPage {
     property int pageNumber:0
     property int chosenSide:0
     property bool hadResult:false
+    property Item replayRevealTarget:null
+    property bool hadReplay:false
+    property string lastResult:""
     readonly property bool stale:sources.some(s=>s.status==="stale")
     readonly property var groupIds:["all","project","network","buses","routing","flow","scenario"]
     readonly property var groupNames:({all:"全部差异",project:"工程身份",network:"以太网",buses:"CAN / RS-485",
@@ -52,6 +55,7 @@ WorkbenchPage {
         service.chooseHandoffReviewFile(index,url)
     }
     function compare(){
+        lastResult="definitions"
         service.compareHandoffReviewFiles()
         pageNumber=0
         groupBox.currentIndex=0
@@ -61,11 +65,20 @@ WorkbenchPage {
         target:page.service
         function onHandoffReviewChanged(){
             if (!page.review.compared) page.pageNumber=0
-            if(page.hadResult && page.stale) revealConclusion.restart()
+            if(page.stale) {
+                if(page.hadReplay && page.lastResult==="replay") replayPane.revealOutcome()
+                else if(page.hadResult) revealConclusion.restart()
+            }
             page.hadResult=page.review.compared
+            page.hadReplay=!!page.review.replay?.caseId
         }
     }
     Timer { id:revealConclusion; interval:80; onTriggered:page.reveal(results) }
+    Timer {
+        id:revealReplay
+        interval:85
+        onTriggered:if(page.replayRevealTarget) page.reveal(page.replayRevealTarget)
+    }
     FileDialog {
         id:picker
         objectName:"projectReviewDialog"
@@ -163,6 +176,18 @@ WorkbenchPage {
         objectName:"projectReviewCompare"; primary:true
         text:page.t("比较已选版本"); disabled:!page.review.canCompare
         onClicked:page.compare()
+    }
+    HandoffReplayPane {
+        id:replayPane
+        Layout.fillWidth:true
+        service:page.service
+        review:page.review
+        stale:page.stale
+        onRevealRequested:item=>{
+            if(!page.stale) page.lastResult="replay"
+            page.replayRevealTarget=item
+            revealReplay.restart()
+        }
     }
     SectionCard {
         id:results

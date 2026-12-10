@@ -826,6 +826,14 @@ void SettingsService::compareHandoffReviewFiles()
 {
     if (unlocked() && m_currentPage=="project-review") m_handoffReview.compare();
 }
+void SettingsService::selectHandoffReplayCase(const QString &leftCaseId)
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.selectReplayCase(leftCaseId);
+}
+void SettingsService::replayHandoffReviewCases()
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.replay();
+}
 void SettingsService::cancelProjectHandoff()
 {
     m_handoffCheck.reset();

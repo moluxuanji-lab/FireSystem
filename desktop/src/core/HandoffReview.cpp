@@ -1,6 +1,7 @@
 #include "HandoffReview.h"
 
 #include "ProjectComparison.h"
+#include "HandoffReplay.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -61,7 +62,10 @@ QVariantMap HandoffReview::state() const
     int total=0;
     for (const auto &s : m_groups) total+=s.toMap()["rows"].toList().size();
     return {{"sources",sources},{"canCompare",ready},{"compared",m_compared && ready},
-            {"sameId",m_sameId},{"groups",m_groups},{"changeCount",total},{"error",m_error}};
+            {"sameId",m_sameId},{"groups",m_groups},{"changeCount",total},{"error",m_error},
+            {"replayCases",m_sources[0].status=="verified"?m_sources[0].summary.value("replayCases"):QVariantList{}},
+            {"replayCaseId",m_replayCase},{"canReplay",ready&&!m_replayCase.isEmpty()},
+            {"replay",ready?m_replay:QVariantMap{}}};
 }
 
 void HandoffReview::clearResult()
@@ -96,6 +100,8 @@ void HandoffReview::choose(int side,const QUrl &url)
 {
     if (side<0 || side>=sides) return;
     clearResult();
+    m_replay.clear();
+    if (side==0) m_replayCase.clear();
     auto &s=m_sources[side];
     s={};
     s.path=sourcePath(url);
@@ -112,7 +118,15 @@ void HandoffReview::choose(int side,const QUrl &url)
             s.digest=b.fileSha256;
             s.status="verified";
             const auto scope=ProjectHandoff::encode(b.project,b.book)["integrity"].toObject();
+            QVariantList replayCases;
+            if (side == 0) for (const auto &entry : b.book["cases"].toArray()) {
+                const auto c = entry.toObject();
+                replayCases.append(QVariantMap{{"id", c["id"].toString()}, {"name", c["name"].toString()},
+                    {"endMs", c["endMs"].toInt()}, {"sampleCount", c["samples"].toArray().size()},
+                    {"expectationCount", c["expectations"].toArray().size()}});
+            }
             s.summary={{"projectId",b.project["projectId"].toString()},{"projectName",b.project["name"].toString()},
+                       {"replayCases",replayCases},
                        {"scenarioCount",b.book["cases"].toArray().size()},{"scope",scope.toVariantMap()},
                        {"sha256",QString::fromLatin1(s.digest.toHex())}};
         }
@@ -127,6 +141,8 @@ void HandoffReview::clear(int side,bool cancelled)
     m_sources[side]={};
     if (cancelled) m_sources[side].status=QStringLiteral("cancelled");
     clearResult();
+    m_replay.clear();
+    if (side==0) m_replayCase.clear();
     startWatch();
     emit changed();
 }
@@ -138,10 +154,8 @@ void HandoffReview::rejectChanged(Selected &s)
     s.error=QStringLiteral("此文件已变更或无法读取。请重新选择并检查，之前的比较已撤下。");
 }
 
-void HandoffReview::compare()
+bool HandoffReview::readPair(std::array<ProjectHandoff::Bundle, sides> &snapshots)
 {
-    clearResult();
-    std::array<ProjectHandoff::Bundle,sides> snapshots;
     bool ready=true;
     for (int i=0; i<sides; ++i) {
         auto &s=m_sources[i];
@@ -158,14 +172,30 @@ void HandoffReview::compare()
             ready=false;
         }
     }
-    // Guard both endpoints after the two reads: no mixed snapshots if one of
-    // the selected files was replaced while the other endpoint was being read.
-    if (ready) for (auto &s : m_sources) {
+    // Guard both endpoints after the two reads; don't combine a snapshot with
+    // an endpoint already replaced while the other file was being loaded.
+    return ready && stillCurrent();
+}
+
+bool HandoffReview::stillCurrent()
+{
+    bool ready=true;
+    for (auto &s : m_sources) {
+        if (s.status!="verified") {ready=false;continue;}
         if (fileDigest(s.path)!=s.digest) {
             rejectChanged(s);
             ready=false;
         }
     }
+    return ready;
+}
+
+void HandoffReview::compare()
+{
+    clearResult();
+    std::array<ProjectHandoff::Bundle,sides> snapshots;
+    const bool ready=readPair(snapshots);
+    if (!ready) m_replay.clear();
     if (ready) {
         m_groups=ProjectComparison::groups(snapshots[0],snapshots[1]);
         const bool empty=std::all_of(m_groups.cbegin(),m_groups.cend(),[](const auto &g) {
@@ -183,6 +213,35 @@ void HandoffReview::compare()
     emit changed();
 }
 
+void HandoffReview::selectReplayCase(const QString &id)
+{
+    const auto cases = m_sources[0].summary.value("replayCases").toList();
+    const bool valid = m_sources[0].status=="verified" && std::any_of(cases.cbegin(),cases.cend(),
+        [&id](const auto &item){return item.toMap().value("id").toString()==id;});
+    const auto selection = valid ? id : QString();
+    if (selection==m_replayCase) return;
+    m_replayCase=selection;
+    m_replay.clear();
+    emit changed();
+}
+
+void HandoffReview::replay()
+{
+    m_replay.clear();
+    std::array<ProjectHandoff::Bundle,sides> snapshots;
+    if (readPair(snapshots) && !m_replayCase.isEmpty()) {
+        const auto result=HandoffReplay::run(snapshots[0],snapshots[1],m_replayCase);
+        // Results are evidence of the two captured snapshots, not of any
+        // subsequently altered disk file. Recheck again before displaying.
+        if (stillCurrent()) m_replay=result.toVariantMap();
+        else clearResult();
+    } else if (m_sources[0].status=="stale" || m_sources[1].status=="stale") {
+        clearResult();
+    }
+    startWatch();
+    emit changed();
+}
+
 void HandoffReview::recheck()
 {
     bool found=false;
@@ -194,6 +253,7 @@ void HandoffReview::recheck()
     }
     if (found) {
         clearResult();
+        m_replay.clear();
         startWatch();
         emit changed();
     }
@@ -202,6 +262,8 @@ void HandoffReview::recheck()
 void HandoffReview::reset()
 {
     m_sources={};
+    m_replayCase.clear();
+    m_replay.clear();
     clearResult();
     m_settle.stop();
     startWatch();

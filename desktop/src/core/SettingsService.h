@@ -167,6 +167,8 @@ public:
     Q_INVOKABLE void chooseHandoffReviewFile(int side, const QUrl &url);
     Q_INVOKABLE void clearHandoffReviewFile(int side, bool cancelled = false);
     Q_INVOKABLE void compareHandoffReviewFiles();
+    Q_INVOKABLE void selectHandoffReplayCase(const QString &leftCaseId);
+    Q_INVOKABLE void replayHandoffReviewCases();
     QString activeInputMigrationVersion() const;
     bool exactInputMigrationVersion() const;
     Q_INVOKABLE QVariantMap previewInputMigration(const QString &input, const QString &nextId, const QString &nextPhysical);
