@@ -1,4 +1,4 @@
-name: Desktop warning verification (artifacts only)
+name: Windows warning verification (artifacts only)
 
 # Temporary, mirror-excluded validation only. Never publish from this workflow.
 on:
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]
-          sha=a8d91db5d4fb329f23a15267c7388475e68fb798
+          sha=1ffe6e2655c89f43da1d47c035263e6732f8a0bf
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
           printf 'Product source %s; workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
@@ -47,8 +47,6 @@ jobs:
         include:
           - name: windows-x64
             os: windows-latest
-          - name: macos-arm64
-            os: macos-15
 
     steps:
       - name: Checkout pinned product source
@@ -94,7 +92,7 @@ jobs:
           if ! command -v ninja >/dev/null 2>&1; then brew install ninja; fi
           ninja --version
 
-      - name: Setup Visual Studio 2022 x64 environment
+      - name: Setup Visual Studio x64 environment
         if: runner.os == 'Windows'
         shell: pwsh
         run: ../../release-workflow/.github/release/setup-msvc.ps1
