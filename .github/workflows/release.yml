@@ -1,19 +1,11 @@
-name: Release
+name: Release historical packaging verification (artifacts only)
 
+# Temporary allowlisted runner on the mirror-excluded validation branch.
+# This workflow has no publish job and must not be merged into main.
 on:
   push:
-    # Temporary validation trigger; never merge this branch-only rule.
     branches:
       - 'ci/release-ifw-validation'
-    tags:
-      - 'v*'
-  workflow_dispatch:
-    inputs:
-      source:
-        description: Committed product source to rebuild (manual runs produce artifacts only)
-        type: choice
-        default: current
-        options: [current, round-01, round-02, round-03, round-04]
 
 permissions:
   contents: read
@@ -27,63 +19,39 @@ env:
 
 jobs:
   select-source:
-    name: Pin product source and workflow
+    name: Pin R1 through R4 product sources and workflow
     runs-on: ubuntu-latest
     outputs:
-      sha: ${{ steps.source.outputs.sha }}
+      desktop: ${{ steps.source.outputs.desktop }}
+      firmware: ${{ steps.source.outputs.firmware }}
     steps:
-      - name: Resolve allowed product source
+      - name: Verify branch and load hardcoded historical matrix
         id: source
-        env:
-          INPUT_SOURCE: ${{ inputs.source }}
         shell: bash
         run: |
-          requested=current
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            requested="${INPUT_SOURCE:-current}"
-          fi
-          case "$requested" in
-            current)
-              if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]; then
-                sha=91b19e4e49ea20829c5cfdd190d670e82b0ac3aa
-              else
-                sha="$GITHUB_SHA"
-              fi
-              ;;
-            round-01) sha=700629c19beaba69f88fe476540009dccc043bc0 ;;
-            round-02) sha=2e834dd609335641bedb050acc832a1d8c3f8ddb ;;
-            round-03) sha=6376a8403d2b45e88773f1deb969e357fb313f64 ;;
-            round-04) sha=ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b ;;
-            *) echo "Unsupported historical source" >&2; exit 1 ;;
-          esac
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          printf 'Building product %s at %s using workflow %s\n' "$requested" "$sha" "$GITHUB_WORKFLOW_SHA"
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]
+          printf '%s\n' 'desktop={"include":[{"round":"round-01","sha":"700629c19beaba69f88fe476540009dccc043bc0","name":"windows-x64","os":"windows-latest"},{"round":"round-01","sha":"700629c19beaba69f88fe476540009dccc043bc0","name":"linux-x64","os":"ubuntu-latest"},{"round":"round-01","sha":"700629c19beaba69f88fe476540009dccc043bc0","name":"macos-arm64","os":"macos-15"},{"round":"round-02","sha":"2e834dd609335641bedb050acc832a1d8c3f8ddb","name":"windows-x64","os":"windows-latest"},{"round":"round-02","sha":"2e834dd609335641bedb050acc832a1d8c3f8ddb","name":"linux-x64","os":"ubuntu-latest"},{"round":"round-02","sha":"2e834dd609335641bedb050acc832a1d8c3f8ddb","name":"macos-arm64","os":"macos-15"},{"round":"round-03","sha":"6376a8403d2b45e88773f1deb969e357fb313f64","name":"windows-x64","os":"windows-latest"},{"round":"round-03","sha":"6376a8403d2b45e88773f1deb969e357fb313f64","name":"linux-x64","os":"ubuntu-latest"},{"round":"round-03","sha":"6376a8403d2b45e88773f1deb969e357fb313f64","name":"macos-arm64","os":"macos-15"},{"round":"round-04","sha":"ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b","name":"windows-x64","os":"windows-latest"},{"round":"round-04","sha":"ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b","name":"linux-x64","os":"ubuntu-latest"},{"round":"round-04","sha":"ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b","name":"macos-arm64","os":"macos-15"}]}' 'firmware={"include":[{"round":"round-01","sha":"700629c19beaba69f88fe476540009dccc043bc0"},{"round":"round-02","sha":"2e834dd609335641bedb050acc832a1d8c3f8ddb"},{"round":"round-03","sha":"6376a8403d2b45e88773f1deb969e357fb313f64"},{"round":"round-04","sha":"ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b"}]}' >> "$GITHUB_OUTPUT"
+          printf 'Historical verification workflow: %s\n' "$GITHUB_WORKFLOW_SHA"
+          printf '%s\n' 'round-01: 700629c19beaba69f88fe476540009dccc043bc0' 'round-02: 2e834dd609335641bedb050acc832a1d8c3f8ddb' 'round-03: 6376a8403d2b45e88773f1deb969e357fb313f64' 'round-04: ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b'
   build-desktop:
-    name: Build Desktop (${{ matrix.name }})
+    name: Build Desktop (${{ matrix.round }} / ${{ matrix.name }})
     needs: select-source
     runs-on: ${{ matrix.os }}
     env:
-      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+      BUILD_SOURCE_SHA: ${{ matrix.sha }}
     defaults:
       run:
         working-directory: source/desktop
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: windows-x64
-            os: windows-latest
-          - name: linux-x64
-            os: ubuntu-latest
-          - name: macos-arm64
-            os: macos-15
+      matrix: ${{ fromJSON(needs.select-source.outputs.desktop) }}
 
     steps:
       - name: Checkout pinned product source
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.select-source.outputs.sha }}
+          ref: ${{ matrix.sha }}
           path: source
           submodules: recursive
           persist-credentials: false
@@ -217,24 +185,27 @@ jobs:
       - name: Upload ${{ matrix.name }} packages
         uses: actions/upload-artifact@v7
         with:
-          name: FireSystem-${{ matrix.name }}-${{ needs.select-source.outputs.sha }}
+          name: FireSystem-${{ matrix.name }}-${{ matrix.sha }}
           path: |
             source/desktop/packages/FireSystem-*
             source/desktop/packages/provenance-*.json
           if-no-files-found: error
 
   build-firmware:
-    name: Build Firmware (kzb_f407)
+    name: Build Firmware (${{ matrix.round }} / kzb_f407)
     needs: select-source
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select-source.outputs.firmware) }}
     env:
-      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+      BUILD_SOURCE_SHA: ${{ matrix.sha }}
 
     steps:
       - name: Checkout pinned product source
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.select-source.outputs.sha }}
+          ref: ${{ matrix.sha }}
           path: source
           persist-credentials: false
       - name: Checkout trusted workflow scripts separately
@@ -340,30 +311,6 @@ jobs:
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: FireSystem-firmware-${{ env.FIRMWARE_BOARD }}-${{ needs.select-source.outputs.sha }}
+          name: FireSystem-firmware-${{ env.FIRMWARE_BOARD }}-${{ matrix.sha }}
           path: firmware-dist/*
           if-no-files-found: error
-
-  release:
-    name: Publish GitHub Release
-    needs: [build-desktop, build-firmware]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Download all platform artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: dist-artifacts
-          merge-multiple: true
-
-      - name: List release assets
-        run: ls -lh dist-artifacts/
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true
-          files: dist-artifacts/*
