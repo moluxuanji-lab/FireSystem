@@ -239,7 +239,20 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then portable=TGZ; fi
           export QT_QPA_PLATFORM=minimal
           cpack --config build/CPackConfig.cmake -G "$portable" -V
-          cpack --config build/CPackConfig.cmake -G IFW -V
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export FIRE_IFW_BINARYCREATOR="$RUNNER_TEMP/QtIFW-$QTIFW_VERSION/bin/binarycreator"
+            export FIRE_IFW_MAC_LOG="$RUNNER_TEMP/FireSystem-macos-ifw.log"
+            status=0
+            cpack --config build/CPackConfig.cmake -G IFW -V \
+              -D "CPACK_IFW_BINARYCREATOR_EXECUTABLE=$GITHUB_WORKSPACE/release-workflow/.github/release/macos-ifw-dmg.sh" || status=$?
+            if [[ -f "$FIRE_IFW_MAC_LOG" ]]; then cat -- "$FIRE_IFW_MAC_LOG"; fi
+            if (( status != 0 )); then
+              ls -la -- packages packages/_CPack_Packages/Darwin/IFW || true
+              exit "$status"
+            fi
+          else
+            cpack --config build/CPackConfig.cmake -G IFW -V
+          fi
 
       - name: Verify desktop artifacts and record source provenance
         env:
