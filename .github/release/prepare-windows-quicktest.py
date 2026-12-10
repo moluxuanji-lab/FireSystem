@@ -2,10 +2,12 @@
 """Give historical QtTest subprocesses a real report file in Windows CI.
 
 Only edit generated CTest registration and copies of its Python wrappers.
-Keep the original checks, arguments, timeouts, Qt binary and QML suites.
+Keep original assertions and timeouts. In the cold-project author test,
+construct the same evidence paths through the existing cross-platform helper.
 """
 import argparse
 import re
+import shutil
 from pathlib import Path
 
 WRAPPERS = ("test_cold_projects.py", "test_scenario_cold_restart.py",
@@ -54,9 +56,32 @@ def prepare(source: Path, build: Path) -> int:
             raise ValueError(f"{name}: expected exactly one CTest registration")
         copies[name] = rewrite(test.read_text(encoding="utf-8"), name)
         changed = changed.replace(path, f'"{(output / name).as_posix()}"')
-    if not copies:
-        raise ValueError("No historical QtTest wrappers found")
+    if "test_cold_projects.py" not in copies:
+        raise ValueError("Missing cold-project author wrapper")
+    wrapper = copies["test_cold_projects.py"]
+    original_input = "str(tests/qml)"
+    author_input = 'str(Path(__file__).with_name("author-qml") if stage == "author" else tests/qml)'
+    if wrapper.count(original_input) != 1:
+        raise ValueError("Expected a single author/reader input directory")
+    copies["test_cold_projects.py"] = wrapper.replace(original_input, author_input)
+    compile(copies["test_cold_projects.py"], "test_cold_projects.py", "exec")
+
+    qml = source / "tests" / "qml"
+    author = (qml / "tst_settings_ui.qml").read_text(encoding="utf-8")
+    for old, new in (
+        ('"file://"+evidence+"/mutation-"+a[0]+".json"',
+         'SettingsTestFactory.evidenceFile("mutation-"+a[0]+".json")'),
+        ('"file://"+evidence+"/"+template.id+".json"',
+         'SettingsTestFactory.evidenceFile(template.id+".json")'),
+    ):
+        if author.count(old) != 1:
+            raise ValueError(f"Expected one POSIX-only evidence URL: {old}")
+        author = author.replace(old, new)
+
     output.mkdir(parents=True, exist_ok=True)
+    generated_qml = output / "author-qml"
+    shutil.copytree(qml, generated_qml, dirs_exist_ok=True)
+    (generated_qml / "tst_settings_ui.qml").write_text(author, encoding="utf-8")
     for name, text in copies.items():
         (output / name).write_text(text, encoding="utf-8")
     reg.write_text(changed, encoding="utf-8")
