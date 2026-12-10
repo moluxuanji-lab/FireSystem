@@ -182,6 +182,9 @@ Record decode(const QByteArray &bytes)
         return {{},{},QStringLiteral("不是受支持的离线凭条，或文件已损坏")};
     const auto o=doc["observation"].toObject();
     if(!valid(o) || doc["contentSha256"]!=digest(o))return {{},{},QStringLiteral("凭条字段或摘要不一致")};
+    // Only accept the v1 form we write. A parser may otherwise discard
+    // duplicate object keys, creating conflicting interpretations of a receipt.
+    if(bytes.trimmed()!=encode(o))return {{},{},QStringLiteral("凭条不是规范格式，请使用原始导出文件")};
     return {o,QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{}};
 }
 

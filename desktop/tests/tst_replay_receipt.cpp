@@ -128,6 +128,39 @@ private slots:
         s.recheck(); QVERIFY(!receipt(s)["error"].toString().isEmpty());
         QVERIFY(verification(s).isEmpty());
     }
+    void truncatedReceiptCannotTurnRecordedFailureIntoAFullMatch()
+    {
+        QTemporaryDir d;
+        const auto left=d.filePath("left.fshandoff"),right=d.filePath("right.fshandoff"),path=d.filePath("truncated.fsreceipt");
+        auto p=project(false), g=p["workflow"].toObject();
+        QJsonArray actions,samples;
+        for(int i=0;i<8;++i)actions.append(QJsonObject{{"id",QString("item%1").arg(i)},{"op","log"},
+            {"when","asked"},{"code","USER.INSPECTION"}});
+        for(int i=0;i<80;++i)samples.append(QJsonObject{{"timeMs",i*100},{"input","request"},{"physical","DI3"},{"value",i%2}});
+        g["actions"]=actions;p["workflow"]=g;
+        auto b=book(p,true), c=b["cases"].toArray().first().toObject();
+        c["endMs"]=7900;c["samples"]=samples;
+        c["expectations"]=QJsonArray{
+            QJsonObject{{"kind","absent"},{"subject","item0"},{"code","USER.INSPECTION"},{"fromMs",100},{"toMs",190}},
+            QJsonObject{{"kind","occurs"},{"subject","item7"},{"code","USER.INSPECTION"},{"fromMs",7850},{"toMs",7900}}};
+        b["cases"]=QJsonArray{c};
+        QVERIFY(ProjectHandoff::write(left,ProjectHandoff::encode(p,b)).isEmpty());
+        QVERIFY(ProjectHandoff::write(right,ProjectHandoff::encode(p,book(p,false))).isEmpty());
+        {
+            HandoffReview author;choose(author,left,right);
+            author.selectReplayCase("case-1");author.replay();
+            const auto saved=author.saveReceipt(QUrl::fromLocalFile(path));
+            QVERIFY2(saved["ok"].toBool(),qPrintable(saved["error"].toString()));
+        }
+        HandoffReview reviewer;reviewer.openReceipt(QUrl::fromLocalFile(path));choose(reviewer,left,right);
+        reviewer.verifyReceipt();
+        QCOMPARE(verification(reviewer)["status"],"unverifiable");
+        const auto side=verification(reviewer)["rerun"].toMap()["left"].toMap();
+        QCOMPARE(side["status"],"fail");
+        QVERIFY(side["executionComplete"].toBool());
+        QVERIFY(!side["evidenceComplete"].toBool());
+        QVERIFY(side["omittedRecords"].toInt()>0);
+    }
     void malformedAndRehashedAlterationStillNeedsOriginalEngine()
     {
         QTemporaryDir d;
@@ -139,6 +172,10 @@ private slots:
         const auto parsed=ReplayReceipt::decode(good);
         QVERIFY2(parsed.error.isEmpty(),qPrintable(parsed.error));
         QVERIFY(!ReplayReceipt::decode(good.left(good.size()-1)).error.isEmpty());
+        QVERIFY(ReplayReceipt::decode(good+"\n").error.isEmpty());
+        auto duplicate=good;
+        duplicate.insert(1,"\"version\":1,");
+        QVERIFY(!ReplayReceipt::decode(duplicate).error.isEmpty());
         QVERIFY(!ReplayReceipt::decode(QByteArray(ReplayReceipt::maxBytes+1,' ')).error.isEmpty());
         auto raw=QJsonDocument::fromJson(good).object();raw["version"]=2;
         QVERIFY(!ReplayReceipt::decode(QJsonDocument(raw).toJson()).error.isEmpty());

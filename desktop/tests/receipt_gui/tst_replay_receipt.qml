@@ -13,7 +13,22 @@ TestCase {
     function get(parent,name){const o=findChild(parent,name);verify(o!==null,name);return o}
     function click(p,target){
         const s=createTemporaryObject(witness,p,{target:target})
-        p.reveal(target);wait(120);mouseClick(target)
+        p.reveal(target)
+        let last=-1000
+        let stable=0
+        for(let i=0;i<16 && stable<2;++i) {
+            wait(50)
+            const y=target.mapToItem(p,0,0).y
+            if(y<8 || y+target.height>p.height-8) {
+                stable=0
+                p.reveal(target)
+            } else {
+                stable=Math.abs(y-last)<=1?stable+1:0
+            }
+            last=y
+        }
+        verify(stable>=2,target.objectName+" is visibly in the settled viewport")
+        mouseClick(target)
         tryCompare(s,"count",1,2500,target.objectName+" visibly received a real pointer click")
     }
     function login(win,role){

@@ -124,16 +124,16 @@ SectionCard {
             pane.revealRequested(outcome)
         }
     }
-    WorkbenchButton {
-        objectName:"handoffReplayGoToReceipt"
-        text:pane.t("双版本验收凭条")
-        onClicked:pane.receiptRequested()
-    }
     NoticeBanner {
         id:outcome
         objectName:"handoffReplayOutcome"; Layout.fillWidth:true
         kind:pane.stale || ["unknown","incompatible","unavailable"].includes(pane.status) ? "warning" : "info"
         text:pane.summary()
+    }
+    WorkbenchButton {
+        objectName:"handoffReplayGoToReceipt"
+        text:pane.t("双版本验收凭条")
+        onClicked:pane.receiptRequested()
     }
     Text {
         objectName:"handoffReplayCaseIdentity"

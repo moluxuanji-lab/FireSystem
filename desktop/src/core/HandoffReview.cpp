@@ -64,7 +64,7 @@ QVariantMap HandoffReview::state() const
     int total=0;
     for (const auto &s : m_groups) total+=s.toMap()["rows"].toList().size();
     const bool receiptReady=!m_receipt.observation.isEmpty() && m_receiptError.isEmpty();
-    const bool hasReplay=ready && m_replay.contains("caseId");
+    const bool hasReplay=ready && m_replay.contains("caseId") && m_replay.value("assertionCount").toInt()>0;
     const QVariantMap receipt{{"fileName",QFileInfo(m_receiptPath).fileName()},
         {"fileSha256",QString::fromLatin1(m_receipt.fileSha256.toHex())},
         {"recorded",m_receipt.observation.toVariantMap()},
@@ -282,7 +282,7 @@ QVariantMap HandoffReview::saveReceipt(const QUrl &url)
 {
     const auto captured=ReplayReceipt::observation(QJsonObject::fromVariantMap(m_replay));
     const auto bytes=ReplayReceipt::encode(captured);
-    if(bytes.isEmpty())return {{"ok",false},{"error",QStringLiteral("请先得到当前两份包的复跑结果。")}};
+    if(bytes.isEmpty())return {{"ok",false},{"error",QStringLiteral("请先复跑当前两份包，所选工况要有至少一条预期。")}};
     auto verifySource=[this,&captured] {
         if(stillCurrent() && exactReceiptSources(captured))return QString();
         m_replay.clear();clearResult();invalidateReceiptCheck();

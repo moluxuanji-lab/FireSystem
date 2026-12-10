@@ -40,6 +40,18 @@ SectionCard {
         default:return t("历史凭条 · 未复核。请在上方按顺序选择两份原包，再点击复核。")
         }
     }
+    function differenceLabel(location) {
+        const row=/^observations\[(\d+)\]$/.exec(location)
+        if(row)return t("第")+" "+row[1]+" "+t("项预期")
+        const side=location.startsWith("left.")?t("左侧原包")+" · "
+                 :location.startsWith("right.")?t("右侧原包")+" · ":""
+        const key=location.split(".").pop()
+        const label=({status:"结论",executionComplete:"复跑完整性",evidenceComplete:"证据完整性",
+            observedThroughMs:"完整观察范围",omittedRecords:"省略条数",detailSha256:"观察原因摘要",
+            observations:"预期项目",caseId:"工况标识",caseSha256:"工况摘要",scanMs:"扫描周期",
+            fileSha256:"文件摘要",projectId:"工程标识",endMs:"结束时刻",sampleCount:"样本数量"})[key]
+        return side+t(label||"记录内容")
+    }
     function resultSummary(model) {
         return sideVerdict(model.status) + " · " + t(model.executionComplete?"复跑完整":"复跑不完整")
                 + " · " + t(model.evidenceComplete?"证据完整":"证据不完整")
@@ -104,6 +116,11 @@ SectionCard {
             onClicked:{pane.service.verifyHandoffReplayReceipt();pane.revealRequested(outcome)}
         }
     }
+    Text {
+        Layout.fillWidth:true; visible:!!pane.review.replay?.caseId && !pane.review.canSaveReceipt
+        textFormat:Text.PlainText; wrapMode:Text.Wrap; color:WorkbenchStyle.muted
+        text:pane.t("工况必须有至少一条已定义的预期，才能保存凭条。")
+    }
     NoticeBanner {
         id:saveNote
         objectName:"replayReceiptSaveStatus"
@@ -137,7 +154,7 @@ SectionCard {
              ?pane.t("凭条记载")+" · "+pane.pairVerdict(pane.recorded.status)
                 +(pane.rerun.caseId?"\n"+pane.t("本次复跑")+" · "+pane.pairVerdict(pane.rerun.status):"")
                 +(pane.verification.location && pane.verification.status==="different"
-                    ?"\n"+pane.t("首个差异")+" · "+pane.verification.location:"")
+                    ?"\n"+pane.t("首个差异")+" · "+pane.differenceLabel(pane.verification.location):"")
              :""
     }
     GridLayout {
@@ -149,28 +166,28 @@ SectionCard {
                 id:source
                 required property int index
                 required property string modelData
-                readonly property var baseline:pane.recorded[modelData]
-                readonly property var current:pane.rerun[modelData]
+                readonly property var storedSide:pane.recorded[modelData]
+                readonly property var freshSide:pane.rerun[modelData]
                 Layout.fillWidth:true;Layout.preferredWidth:1;Layout.alignment:Qt.AlignTop;spacing:5
                 Text {
                     Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
                     color:WorkbenchStyle.ink;font.weight:Font.DemiBold
-                    text:pane.t(source.index===0?"左侧原包":"右侧原包")+" · "+source.baseline.projectId
+                    text:pane.t(source.index===0?"左侧原包":"右侧原包")+" · "+source.storedSide.projectId
                 }
                 Text {
                     Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
-                    color:WorkbenchStyle.muted;text:pane.t("SHA-256")+" "+source.baseline.fileSha256
+                    color:WorkbenchStyle.muted;text:pane.t("SHA-256")+" "+source.storedSide.fileSha256
                 }
                 Text {
                     objectName:source.index===0?"replayReceiptLeftRecord":"replayReceiptRightRecord"
                     Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
-                    color:WorkbenchStyle.ink;text:pane.t("原结论")+" · "+pane.resultSummary(source.baseline)
+                    color:WorkbenchStyle.ink;text:pane.t("原结论")+" · "+pane.resultSummary(source.storedSide)
                 }
                 Text {
                     objectName:source.index===0?"replayReceiptLeftRerun":"replayReceiptRightRerun"
-                    Layout.fillWidth:true;visible:!!source.current;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
+                    Layout.fillWidth:true;visible:!!source.freshSide;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
                     color:WorkbenchStyle.ink
-                    text:source.current?pane.t("本次复跑")+" · "+pane.resultSummary(source.current):""
+                    text:source.freshSide?pane.t("本次复跑")+" · "+pane.resultSummary(source.freshSide):""
                 }
             }
         }
