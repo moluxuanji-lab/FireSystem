@@ -167,7 +167,8 @@ TestCase {
         control(copy,"handoffCopyNewName").text="副本风门"
         verify(!copy.checkCopyTarget(originalFile))
         verify(copy.checkCopyTarget(copied))
-        control(copy,"handoffCopyConfirm").clicked()\n        tryCompare(copy,"busy",false)
+        control(copy,"handoffCopyConfirm").clicked()
+        tryCompare(copy,"busy",false)
         verify(copy.rejected)
         verify(copy.status.includes("草稿"))
         control(copy,"handoffCopyCancel").clicked()
@@ -177,7 +178,8 @@ TestCase {
         control(copy,"handoffCopyNewId").text="separate-airlock"
         control(copy,"handoffCopyNewName").text="独立风门验收"
         verify(copy.checkCopyTarget(copied))
-        control(copy,"handoffCopyConfirm").clicked()\n        tryCompare(copy,"busy",false)
+        control(copy,"handoffCopyConfirm").clicked()
+        tryCompare(copy,"busy",false)
         verify(!copy.rejected,copy.status)
         verify(copy.savedPath.endsWith("copy.fshandoff"))
         compare(svc.activeOfflineProject.projectId,original.projectId)
