@@ -113,8 +113,15 @@ TestCase {
         verify(outcome.text.includes("未复核"))
         click(p,run);verify(outcome.text.includes("与凭条记录一致"))
         function inView(o){const y=o.mapToItem(win.contentItem,0,0).y;return y>=45&&y+o.height<=win.height}
-        tryVerify(()=>inView(outcome),2000,"receipt verdict is visible after its actual button click")
+        function actionsAndVerdictVisible() {
+            return inView(outcome) && inView(run) && inView(get(p,"replayReceiptSave")) && inView(get(p,"replayReceiptOpen"))
+        }
+        tryVerify(actionsAndVerdictVisible,2000,"dark receipt verdict and all actions are visible without a scrollbar action")
         verify(get(p,"replayReceiptRightRerun").text.includes("失败"))
+        svc.setTheme("light");wait(100)
+        click(p,run)
+        verify(outcome.text.includes("与凭条记录一致"))
+        tryVerify(actionsAndVerdictVisible,2000,"light receipt verdict and all actions are visible without a scrollbar action")
         verify(!p.review.replay.caseId)
         p.chosenSide=1;get(p,"projectReviewDialog").rejected()
         verify(outcome.text.includes("未复核"));verify(run.disabled)

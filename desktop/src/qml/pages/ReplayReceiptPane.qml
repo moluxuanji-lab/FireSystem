@@ -55,7 +55,7 @@ SectionCard {
     function resultSummary(model) {
         return sideVerdict(model.status) + " · " + t(model.executionComplete?"复跑完整":"复跑不完整")
                 + " · " + t(model.evidenceComplete?"证据完整":"证据不完整")
-                +(model.observedThroughMs>=0?" · "+t("完整观察到")+" "+model.observedThroughMs+" ms":"")
+                +(model.observedThroughMs>=0?" · "+t("完整观察到")+" "+model.observedThroughMs+"\u00a0ms":"")
                 +(model.omittedRecords>0?" · "+t("省略")+" "+model.omittedRecords+" "+t("条"):"")
     }
     function observed(model) {
@@ -65,14 +65,14 @@ SectionCard {
     }
     function open(url) {
         service.openHandoffReplayReceipt(url)
-        revealRequested(outcome)
+        revealRequested(actionBar)
     }
     function save(url) {
         const r=service.saveHandoffReplayReceipt(url)
         saveFailed=!r.ok
         saveState=r.error || t("已创建新凭条。它不是通过证书，未修改工程或成绩。")
         savedName=r.ok?r.fileName:""
-        revealRequested(saveNote)
+        revealRequested(actionBar)
     }
     FileDialog {
         id:savePicker;objectName:"replayReceiptSaveDialog"
@@ -82,7 +82,7 @@ SectionCard {
         defaultSuffix:"fsreceipt"
         nameFilters:["FireSystem (*.fsreceipt)"]
         onAccepted:pane.save(selectedFile)
-        onRejected:{pane.saveState=pane.t("已取消，未写文件。");pane.savedName="";pane.saveFailed=false;pane.revealRequested(saveNote)}
+        onRejected:{pane.saveState=pane.t("已取消，未写文件。");pane.savedName="";pane.saveFailed=false;pane.revealRequested(actionBar)}
     }
     FileDialog {
         id:openPicker;objectName:"replayReceiptOpenDialog"
@@ -90,7 +90,7 @@ SectionCard {
         fileMode:FileDialog.OpenFile
         nameFilters:["FireSystem (*.fsreceipt)"]
         onAccepted:pane.open(selectedFile)
-        onRejected:{pane.service.clearHandoffReplayReceipt();pane.revealRequested(outcome)}
+        onRejected:{pane.service.clearHandoffReplayReceipt();pane.revealRequested(actionBar)}
     }
     Text {
         Layout.fillWidth:true; textFormat:Text.PlainText; wrapMode:Text.Wrap
@@ -98,6 +98,8 @@ SectionCard {
         text:pane.t("只带走摘要、两侧观测与记录完整性，不包含原包、工程数据、输入样本或本机路径。摘要不是签名，凭条不是审批或部署依据。")
     }
     Flow {
+        id:actionBar
+        objectName:"replayReceiptActionBar"
         Layout.fillWidth:true;spacing:7
         WorkbenchButton {
             objectName:"replayReceiptSave"
@@ -113,7 +115,7 @@ SectionCard {
             objectName:"replayReceiptVerify"
             text:pane.t("用两份原包复核");primary:pane.hasRecord
             disabled:!pane.receipt.canVerify
-            onClicked:{pane.service.verifyHandoffReplayReceipt();pane.revealRequested(outcome)}
+            onClicked:{pane.service.verifyHandoffReplayReceipt();pane.revealRequested(actionBar)}
         }
     }
     Text {
@@ -180,12 +182,12 @@ SectionCard {
                 }
                 Text {
                     objectName:source.index===0?"replayReceiptLeftRecord":"replayReceiptRightRecord"
-                    Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
+                    Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap
                     color:WorkbenchStyle.ink;text:pane.t("原结论")+" · "+pane.resultSummary(source.storedSide)
                 }
                 Text {
                     objectName:source.index===0?"replayReceiptLeftRerun":"replayReceiptRightRerun"
-                    Layout.fillWidth:true;visible:!!source.freshSide;textFormat:Text.PlainText;wrapMode:Text.WrapAnywhere
+                    Layout.fillWidth:true;visible:!!source.freshSide;textFormat:Text.PlainText;wrapMode:Text.Wrap
                     color:WorkbenchStyle.ink
                     text:source.freshSide?pane.t("本次复跑")+" · "+pane.resultSummary(source.freshSide):""
                 }
