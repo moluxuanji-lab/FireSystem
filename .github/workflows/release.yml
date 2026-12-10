@@ -2,6 +2,9 @@ name: Release
 
 on:
   push:
+    # Temporary validation trigger; never merge this branch-only rule.
+    branches:
+      - 'ci/release-ifw-validation'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -40,7 +43,13 @@ jobs:
             requested="${INPUT_SOURCE:-current}"
           fi
           case "$requested" in
-            current) sha="$GITHUB_SHA" ;;
+            current)
+              if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]; then
+                sha=b2d6dbac4807bd3b772d918aa705cd2cc6444293
+              else
+                sha="$GITHUB_SHA"
+              fi
+              ;;
             round-01) sha=700629c19beaba69f88fe476540009dccc043bc0 ;;
             round-02) sha=2e834dd609335641bedb050acc832a1d8c3f8ddb ;;
             round-03) sha=6376a8403d2b45e88773f1deb969e357fb313f64 ;;
