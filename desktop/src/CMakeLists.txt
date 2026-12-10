@@ -31,6 +31,8 @@ qt_add_library(${CORE_TARGET} STATIC
     core/InputMigration.cpp
     core/ScenarioBook.h
     core/ScenarioBook.cpp
+    core/GraphConnection.cpp
+    core/GraphConnection.h
     core/GraphPreview.cpp
     core/GraphPreview.h
     core/OfflineProject.h
