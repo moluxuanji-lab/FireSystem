@@ -5,24 +5,60 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      source:
+        description: Committed product source to rebuild (manual runs produce artifacts only)
+        type: choice
+        default: current
+        options: [current, round-01, round-02, round-03, round-04]
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  QT_VERSION: '6.10.*'
+  QT_VERSION: '6.10.3'
   QTIFW_VERSION: '4.8.1'
   ZEPHYR_VERSION: 'v4.5.0'
   ZEPHYR_SDK_VERSION: '1.0.1'
   FIRMWARE_BOARD: 'kzb_f407'
 
 jobs:
+  select-source:
+    name: Pin product source and workflow
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Resolve allowed product source
+        id: source
+        env:
+          INPUT_SOURCE: ${{ inputs.source }}
+        shell: bash
+        run: |
+          requested=current
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            requested="${INPUT_SOURCE:-current}"
+          fi
+          case "$requested" in
+            current) sha="$GITHUB_SHA" ;;
+            round-01) sha=700629c19beaba69f88fe476540009dccc043bc0 ;;
+            round-02) sha=2e834dd609335641bedb050acc832a1d8c3f8ddb ;;
+            round-03) sha=6376a8403d2b45e88773f1deb969e357fb313f64 ;;
+            round-04) sha=ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b ;;
+            *) echo "Unsupported historical source" >&2; exit 1 ;;
+          esac
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf 'Building product %s at %s using workflow %s\n' "$requested" "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
     name: Build Desktop (${{ matrix.name }})
+    needs: select-source
     runs-on: ${{ matrix.os }}
+    env:
+      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
     defaults:
       run:
-        working-directory: desktop
+        working-directory: source/desktop
     strategy:
       fail-fast: false
       matrix:
@@ -32,13 +68,30 @@ jobs:
           - name: linux-x64
             os: ubuntu-latest
           - name: macos-arm64
-            os: macos-latest
+            os: macos-15
 
     steps:
-      - name: Checkout repository
+      - name: Checkout pinned product source
         uses: actions/checkout@v7
         with:
+          ref: ${{ needs.select-source.outputs.sha }}
+          path: source
           submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout trusted workflow scripts separately
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-workflow
+          persist-credentials: false
+
+      - name: Verify checked-out source and workflow SHA
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$BUILD_SOURCE_SHA"
+          test "$(git -C ../../release-workflow rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+          git submodule status --recursive
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -50,6 +103,7 @@ jobs:
             libgl1-mesa-dev \
             libx11-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-0 \
             libxcb-cursor0 \
             libvulkan-dev
 
@@ -60,6 +114,11 @@ jobs:
       - name: Setup MSVC environment (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup release Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
       - name: Install Qt ${{ env.QT_VERSION }}
         uses: jurplel/install-qt-action@v4
@@ -73,58 +132,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/QtIFW-${{ env.QTIFW_VERSION }}
-          key: qtifw-${{ runner.os }}-${{ env.QTIFW_VERSION }}-v1
+          key: qtifw-${{ runner.os }}-${{ runner.arch }}-${{ env.QTIFW_VERSION }}-${{ hashFiles('release-workflow/.github/release/qtifw-assets.tsv') }}-v2
 
-      - name: Install Qt Installer Framework ${{ env.QTIFW_VERSION }} (Windows)
-        if: runner.os == 'Windows' && steps.cache-qtifw.outputs.cache-hit != 'true'
-        shell: pwsh
+      - name: Install and verify Qt Installer Framework ${{ env.QTIFW_VERSION }}
+        shell: bash
         run: |
-          $url = "https://download.qt.io/official_releases/qt-installer-framework/$env:QTIFW_VERSION/QtInstallerFramework-windows-x64-$env:QTIFW_VERSION.exe"
-          $installer = Join-Path $env:RUNNER_TEMP "qtifw-installer.exe"
-          $target = Join-Path $env:RUNNER_TEMP "QtIFW-$env:QTIFW_VERSION"
-          Invoke-WebRequest -Uri $url -OutFile $installer
-          Start-Process -Wait -NoNewWindow -FilePath $installer -ArgumentList `
-            "--root", $target, `
-            "--accept-licenses", `
-            "--default-answer", `
-            "--confirm-command", `
-            "install"
-          Remove-Item $installer -Force
-
-      - name: Install Qt Installer Framework ${{ env.QTIFW_VERSION }} (Linux)
-        if: runner.os == 'Linux' && steps.cache-qtifw.outputs.cache-hit != 'true'
-        run: |
-          URL="https://download.qt.io/official_releases/qt-installer-framework/${QTIFW_VERSION}/QtInstallerFramework-linux-x64-${QTIFW_VERSION}.run"
-          INSTALLER="${RUNNER_TEMP}/qtifw-installer.run"
-          TARGET="${RUNNER_TEMP}/QtIFW-${QTIFW_VERSION}"
-          curl -fL "$URL" -o "$INSTALLER"
-          chmod +x "$INSTALLER"
-          QT_QPA_PLATFORM=minimal "$INSTALLER" \
-            --root "$TARGET" \
-            --accept-licenses \
-            --default-answer \
-            --confirm-command \
-            install
-          rm -f "$INSTALLER"
-
-      - name: Install Qt Installer Framework ${{ env.QTIFW_VERSION }} (macOS)
-        if: runner.os == 'macOS' && steps.cache-qtifw.outputs.cache-hit != 'true'
-        run: |
-          URL="https://download.qt.io/official_releases/qt-installer-framework/${QTIFW_VERSION}/QtInstallerFramework-macOS-x64-${QTIFW_VERSION}.dmg"
-          DMG="${RUNNER_TEMP}/qtifw-installer.dmg"
-          MNT="${RUNNER_TEMP}/qtifw-mnt"
-          TARGET="${RUNNER_TEMP}/QtIFW-${QTIFW_VERSION}"
-          curl -fL "$URL" -o "$DMG"
-          hdiutil attach "$DMG" -nobrowse -mountpoint "$MNT"
-          APP_BIN=$(find "$MNT" -maxdepth 4 -path "*.app/Contents/MacOS/*" -type f | head -n 1)
-          "$APP_BIN" \
-            --root "$TARGET" \
-            --accept-licenses \
-            --default-answer \
-            --confirm-command \
-            install
-          hdiutil detach "$MNT"
-          rm -f "$DMG"
+          bash ../../release-workflow/.github/release/install-qtifw.sh "$RUNNER_OS" "$RUNNER_TEMP/QtIFW-$QTIFW_VERSION"
 
       - name: Configure CMake (Release)
         shell: bash
@@ -137,34 +150,73 @@ jobs:
           cmake -S . -B build \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
             -DCPACK_IFW_ROOT="$IFW_ROOT"
 
       - name: Build Release
         run: cmake --build build --config Release --parallel
 
-      - name: Package with CPack (Portable + IFW Installer)
-        run: cpack --config build/CPackConfig.cmake -V
+      - name: Run desktop regression tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
-      - name: Prepare distributable files
+      - name: Package with CPack (Portable + IFW Installer)
         shell: bash
         run: |
-          rm -rf packages/_CPack_Packages
-          ls -lh packages/
+          portable=ZIP
+          if [[ "$RUNNER_OS" == Linux ]]; then portable=TGZ; fi
+          export QT_QPA_PLATFORM=minimal
+          cpack --config build/CPackConfig.cmake -G "$portable" -V
+          cpack --config build/CPackConfig.cmake -G IFW -V
+
+      - name: Verify desktop artifacts and record source provenance
+        env:
+          BUILD_PLATFORM: ${{ matrix.name }}
+        shell: bash
+        run: |
+          args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            wrapper="$(bash ../../release-workflow/.github/release/macos-wrapper-arch.sh packages)"
+            args+=(--mac-wrapper-arch "$wrapper")
+          fi
+          python ../../release-workflow/.github/release/collect-artifacts.py packages "$BUILD_PLATFORM" "${args[@]}"
 
       - name: Upload ${{ matrix.name }} packages
         uses: actions/upload-artifact@v7
         with:
-          name: FireSystem-${{ matrix.name }}
-          path: desktop/packages/*
+          name: FireSystem-${{ matrix.name }}-${{ needs.select-source.outputs.sha }}
+          path: |
+            source/desktop/packages/FireSystem-*
+            source/desktop/packages/provenance-*.json
           if-no-files-found: error
 
   build-firmware:
     name: Build Firmware (kzb_f407)
+    needs: select-source
     runs-on: ubuntu-latest
+    env:
+      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout pinned product source
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-source.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - name: Checkout trusted workflow scripts separately
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-workflow
+          persist-credentials: false
+      - name: Verify checked-out source and workflow SHA
+        shell: bash
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$BUILD_SOURCE_SHA"
+          test "$(git -C release-workflow rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
 
       - name: Install Zephyr host dependencies
         run: |
@@ -230,19 +282,19 @@ jobs:
         run: |
           cd /tmp/zephyr-ws
           west build -p always -b "${{ env.FIRMWARE_BOARD }}" -d /tmp/build-app \
-            "${{ github.workspace }}/firmware/app" -- \
-            -DBOARD_ROOT="${{ github.workspace }}/firmware"
+            "${{ github.workspace }}/source/firmware/app" -- \
+            -DBOARD_ROOT="${{ github.workspace }}/source/firmware"
 
           west build -p always -b "${{ env.FIRMWARE_BOARD }}" -d /tmp/build-boot \
-            "${{ github.workspace }}/firmware/boot" -- \
-            -DBOARD_ROOT="${{ github.workspace }}/firmware"
+            "${{ github.workspace }}/source/firmware/boot" -- \
+            -DBOARD_ROOT="${{ github.workspace }}/source/firmware"
 
       - name: Collect firmware artifacts
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             PKG_VER="${GITHUB_REF_NAME#v}"
           else
-            PKG_VER=$(grep -oP 'project\(FireSystem\s+VERSION\s+\K[0-9.]+' desktop/CMakeLists.txt || echo "0.1.0")
+            PKG_VER=$(grep -oP 'project\(FireSystem\s+VERSION\s+\K[0-9.]+' source/desktop/CMakeLists.txt || echo "0.1.0")
           fi
           mkdir -p firmware-dist
           cp /tmp/build-app/zephyr/zephyr.bin  "firmware-dist/FireSystem-${PKG_VER}-firmware-app-${{ env.FIRMWARE_BOARD }}.bin"
@@ -251,17 +303,22 @@ jobs:
           cp /tmp/build-boot/zephyr/zephyr.hex "firmware-dist/FireSystem-${PKG_VER}-firmware-boot-${{ env.FIRMWARE_BOARD }}.hex"
           ls -lh firmware-dist/
 
+      - name: Verify firmware artifacts and record source provenance
+        run: python3 release-workflow/.github/release/collect-artifacts.py firmware-dist "$FIRMWARE_BOARD"
+
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: FireSystem-firmware-${{ env.FIRMWARE_BOARD }}
+          name: FireSystem-firmware-${{ env.FIRMWARE_BOARD }}-${{ needs.select-source.outputs.sha }}
           path: firmware-dist/*
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
     needs: [build-desktop, build-firmware]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:
