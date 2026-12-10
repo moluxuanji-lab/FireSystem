@@ -10,6 +10,7 @@ TestCase {
     width:1120
     height:740
     Component { id:main; Main {} }
+    Component { id:clickWitness; SignalSpy { signalName:"clicked" } }
 
     function control(o, name) { const x=findChild(o,name); verify(x!==null,name); return x }
     function choose(x, value) { const i=x.model.indexOf(value); verify(i>=0,"Missing "+value); x.currentIndex=i }
@@ -62,11 +63,26 @@ TestCase {
     }
 
     function click(p,name) {
-        wait(125)
         const b=control(p,name)
+        const spy=createTemporaryObject(clickWitness,p,{target:b})
+        verify(spy.valid,name+" emits the actual clicked signal")
+        let last=-1000
+        let stable=0
         p.reveal(b)
-        wait(100)
+        for(let i=0;i<16 && stable<2;++i) {
+            wait(45)
+            const y=b.mapToItem(p,0,0).y
+            if(y<8 || y+b.height>p.height-8) {
+                stable=0
+                p.reveal(b)
+            } else {
+                stable=Math.abs(y-last)<=1?stable+1:0
+            }
+            last=y
+        }
+        verify(stable>=2,name+" must be in the settled visible viewport")
         mouseClick(b)
+        tryCompare(spy,"count",1,2000,name+" must receive the real pointer click")
     }
     function test_author() {
         const svc=SettingsTestFactory.createCleanHandoffService("author")
@@ -173,7 +189,12 @@ TestCase {
         compare(p.review.sources[1].status,"cancelled")
         compare(p.review.compared,false)
 
-        chooseFile(0,right);chooseFile(1,left);click(p,"projectReviewCompare")
+        chooseFile(0,right);chooseFile(1,left)
+        compare(p.review.sources[0].status,"verified")
+        compare(p.review.sources[1].status,"verified")
+        verify(p.review.sources[0].sha256!==p.review.sources[1].sha256)
+        click(p,"projectReviewCompare")
+        tryVerify(()=>p.review.compared,2000,"comparison must run for both verified snapshots")
         compare(p.review.changeCount,2)
         compare(control(p,"projectReviewLeftValue").text,"500000")
         compare(control(p,"projectReviewRightValue").text,"250000")

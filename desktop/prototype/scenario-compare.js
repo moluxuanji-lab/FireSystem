@@ -41,6 +41,31 @@ window.PrototypeScenarioCompare=(()=>{
     const verdict=rows.some(x=>x.verdict==='fail')?'fail':rows.some(x=>x.verdict==='unknown')?'unknown':'pass';
     return {verdict,rows};
   }
+
+  function receiptIdentity(left,right,c){
+    if(!left||!right||!c)return null;
+    const packId=p=>p.ref+'|'+p.file;
+    return {left:packId(left),right:packId(right),caseKey:JSON.stringify(c)};
+  }
+  function receiptRecord(left,right,c){
+    const identity=receiptIdentity(left,right,c);
+    if(!identity)return null;
+    const a=result(left,c),b=result(right,c);
+    return {...identity,caseName:c.name,caseId:c.id,
+      caseSummary:c.input+' = '+c.sample+'（'+c.at+' 毫秒）｜'+checks(c).map(expect).join('；'),
+      sides:[[left,a],[right,b]].map(([p,r])=>({identity:summary(p),verdict:r.verdict,rows:r.rows}))};
+  }
+  function receiptExamples(){
+    const failed=receiptRecord(packs.baseline,packs.different,door);
+    const drift=receiptRecord(packs.baseline,packs.delayed,door);
+    const old=drift.sides[1].rows[0];
+    old.trace.at=270;
+    old.evidence=old.evidence.replace('250 毫秒','270 毫秒');
+    return [
+      {id:'failure',title:'原有失败 · SIM-A.07 / SIM-A.09',record:failed},
+      {id:'mismatch',title:'旧观测时刻不同 · SIM-A.07 / SIM-A.11',record:drift},
+      {id:'unknown',title:'证据不足 · SIM-A.07 / SIM-A.10',record:receiptRecord(packs.baseline,packs.unknown,door)}];
+  }
   function bind(root) {
     const panel=root.querySelector('#scenario-compare');
     if(!panel)return;
@@ -54,6 +79,10 @@ window.PrototypeScenarioCompare=(()=>{
     }
     const selected=(role)=>choices[role].includes(f(role).value)?packs[f(role).value]:null;
     const useCase=()=>selected('base')?.cases.find(c=>c.id===f('scenario').value);
+    let currentReceipt=null;
+    const receipts=window.PrototypeAcceptanceReceipt.bind(root,{lastResult:()=>currentReceipt,
+      selection:()=>receiptIdentity(selected('base'),selected('candidate'),useCase()),
+      replay:()=>receiptRecord(selected('base'),selected('candidate'),useCase()),samples:receiptExamples()});
     const status=(s,kind='neutral')=>{
       f('status').textContent=s;f('status').dataset.kind=kind;
     };
@@ -68,6 +97,7 @@ window.PrototypeScenarioCompare=(()=>{
       f('run').disabled=!(c&&selected('base')&&right);
     };
     const clear=()=>{
+      currentReceipt=null;receipts?.invalidate();
       f('results').hidden=true;
       for(const n of ['difference','result-basis','left-identity','right-identity','left-verdict','right-verdict','left-evidence','right-evidence']){
         f(n).textContent='';delete f(n).dataset.kind;
@@ -119,11 +149,13 @@ window.PrototypeScenarioCompare=(()=>{
         status('未发现差异：此工况的判分与观测一致。');
         f('difference').textContent='两侧均为「'+verdict[a.verdict]+'」。这不是可部署或整体验收的结论。';
       }
+      currentReceipt=receiptRecord(left,right,c);receipts?.update();
       f('status').scrollIntoView({block:'start',inline:'nearest'});
       f('status').focus({preventScroll:true});
     });
   }
-  const render=()=>card('同工况复跑（离线模拟）', document.querySelector('#scenario-compare-template').innerHTML,'','scmp-card');
+  const render=()=>card('同工况复跑（离线模拟）', document.querySelector('#scenario-compare-template').innerHTML,'','scmp-card')
+     +document.querySelector('#receipt-demo-template').innerHTML;
   return {bind,render};
 })();
 pageViews['project-review']=()=>window.PrototypeScenarioCompare.render();

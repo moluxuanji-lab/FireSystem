@@ -11,6 +11,7 @@ SectionCard {
     required property var review
     required property bool stale
     signal revealRequested(Item item)
+    signal receiptRequested()
 
     readonly property var cases: review.replayCases || []
     readonly property var result: review.replay || ({})
@@ -122,6 +123,11 @@ SectionCard {
             pane.service.replayHandoffReviewCases()
             pane.revealRequested(outcome)
         }
+    }
+    WorkbenchButton {
+        objectName:"handoffReplayGoToReceipt"
+        text:pane.t("双版本验收凭条")
+        onClicked:pane.receiptRequested()
     }
     NoticeBanner {
         id:outcome

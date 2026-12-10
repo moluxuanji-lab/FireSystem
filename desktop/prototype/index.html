@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="handoff-copy.css">
   <link rel="stylesheet" href="graph-rewire.css">
   <link rel="stylesheet" href="scenario-compare.css">
+  <link rel="stylesheet" href="receipt-preview.css">
 </head>
 <body>
   <a class="skip" href="#content">跳到工作区</a>
@@ -62,6 +63,31 @@
       </section>
     </section>
   </template>
+  <template id="receipt-demo-template">
+    <section class="card rc-card" aria-labelledby="receipt-heading">
+      <header class="card-head"><h2 id="receipt-heading">双版本验收凭条</h2><span class="st-pill blue">离线模拟</span></header>
+      <div class="rc" id="receipt-demo">
+        <p class="rc-explain">凭条记录一次双包离线复跑。相符仅表示复跑与记录一致，不是证书、审批或部署许可。这里不读写真文件，不连设备。</p>
+        <div class="rc-actions">
+          <button type="button" class="btn primary" data-rc="save" disabled>另存新凭条</button>
+          <label>历史凭条（模拟）<select data-rc="history"></select></label>
+          <button type="button" class="btn" data-rc="open" disabled>打开凭条</button>
+        </div>
+        <p class="rc-status" role="status" tabindex="-1" data-rc="status">先在上方复跑，或打开内置历史样例。</p>
+        <section class="rc-result" data-rc="preview" aria-label="模拟另存预览" hidden>
+          <h3>保存预览</h3>
+          <div class="rc-result" data-rc="preview-record"></div>
+          <div class="rc-actions"><button class="btn primary" type="button" data-rc="commit">确认模拟保存</button><button type="button" class="btn" data-rc="cancel">取消</button></div>
+        </section>
+        <section class="rc-result" data-rc="history-view" aria-label="历史原记录" hidden>
+          <p data-rc="local-result" class="rc-local" hidden></p>
+          <div class="rc-actions"><button type="button" class="btn primary" data-rc="verify" disabled>用两份原包复核</button></div>
+          <h3>历史原记录</h3>
+          <div class="rc-result" data-rc="record"></div>
+        </section>
+      </div>
+    </section>
+  </template>
   <noscript>请启用 JavaScript 以操作离线原型。</noscript>
   <script src="icons.js"></script>
   <script src="train.js"></script>
@@ -86,6 +112,7 @@
   <script src="debug-workspace.js"></script>
   <script src="handoff-copy.js"></script>
   <script src="graph-rewire.js"></script>
+  <script src="receipt-preview.js"></script>
   <script src="scenario-compare.js"></script>
   <script src="workbench.js"></script>
 </body>

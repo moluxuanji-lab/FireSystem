@@ -834,6 +834,23 @@ void SettingsService::replayHandoffReviewCases()
 {
     if (unlocked() && m_currentPage=="project-review") m_handoffReview.replay();
 }
+QVariantMap SettingsService::saveHandoffReplayReceipt(const QUrl &url)
+{
+    if (!unlocked() || m_currentPage!="project-review") return handoffError(QStringLiteral("请在版本比对页保存凭条"));
+    return m_handoffReview.saveReceipt(url);
+}
+void SettingsService::openHandoffReplayReceipt(const QUrl &url)
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.openReceipt(url);
+}
+void SettingsService::clearHandoffReplayReceipt()
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.clearReceipt();
+}
+void SettingsService::verifyHandoffReplayReceipt()
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.verifyReceipt();
+}
 void SettingsService::cancelProjectHandoff()
 {
     m_handoffCheck.reset();
