@@ -147,7 +147,12 @@ jobs:
             IFW_ROOT=$(cygpath -m "$IFW_ROOT")
           fi
           echo "Using CPACK_IFW_ROOT=$IFW_ROOT"
+          release_hook="$GITHUB_WORKSPACE/release-workflow/.github/release/configure-release-build.cmake"
+          if command -v cygpath >/dev/null 2>&1; then
+            release_hook=$(cygpath -m "$release_hook")
+          fi
           cmake -S . -B build \
+            -DCMAKE_PROJECT_FireSystem_INCLUDE="$release_hook" \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=ON \
@@ -155,6 +160,11 @@ jobs:
 
       - name: Build Release
         run: cmake --build build --config Release --parallel
+
+      - name: Configure QtTest report-file transport (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python ../../release-workflow/.github/release/prepare-windows-quicktest.py . build
 
       - name: Run desktop regression tests
         env:
