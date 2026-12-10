@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>受控固件升级、火警暂停续传与断电原子恢复 (V08/V29/V38)</title><style>body{font-family:'Segoe UI',sans-serif;margin:20px;line-height:1.5;}h1{color:#005fb8;font-size:18px;} .meta{color:#5c5c5c;font-size:12px;}</style></head>
+<body>
+<h1>受控固件升级、火警暂停续传与断电原子恢复 (V08/V29/V38)</h1>
+<p>必须先进入 FIRMWARE_UPDATE 维护上下文；校验 security_counter 防降级与板型签名；升级中遇火警立刻转 PAUSED_FIRE 保留已落盘 offset，火警清除后重新授权续传至 PENDING_INSTALL。</p>
+<p class="meta">Topic ID: upgrade_recovery | Contexts: ops.upgrade, E_INTERLOCK, E_HASH, E_OFFSET, E_LENGTH, E_ROLLBACK, E_STORAGE, E_STORAGE_IO, E_INTEGRITY, BEGIN_UPDATE</p>
+</body>
+</html>

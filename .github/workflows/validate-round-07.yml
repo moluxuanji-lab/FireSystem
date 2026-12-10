@@ -28,10 +28,31 @@ jobs:
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/ci/release-ifw-validation
-          sha=dd1fd28ad198302947b307b3e72d901775660ec0
+          sha=51c139e8c6389177815b1bb8438340150f7de81b
           test "$sha" != "$GITHUB_WORKFLOW_SHA"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           printf 'Building product round-07 at %s using workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
+      - name: Checkout exact user-reviewed prototype snapshot
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: prototype-source
+          persist-credentials: false
+      - name: Verify both offline prototype entrances and reproducible portable HTML
+        working-directory: prototype-source
+        env:
+          BUILD_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BUILD_SOURCE_SHA"
+          for entry in desktop/prototype/index.html desktop/prototype/FireSystem.html; do
+            test -s "$entry"
+            grep -Fq "connect-src 'none'" "$entry"
+          done
+          python3 desktop/prototype/build_portable.py
+          git diff --exit-code -- desktop/prototype/FireSystem.html
+          printf 'Exact offline prototype reproduced from %s\n' "$BUILD_SOURCE_SHA"
   build-desktop:
     name: Build Desktop (${{ matrix.name }})
     needs: select-source

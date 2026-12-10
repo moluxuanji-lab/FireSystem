@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>不可变分片日志快照、未知时间筛选与安全 CSV 导出 (R19/V25)</title><style>body{font-family:'Segoe UI',sans-serif;margin:20px;line-height:1.5;}h1{color:#005fb8;font-size:18px;} .meta{color:#5c5c5c;font-size:12px;}</style></head>
+<body>
+<h1>不可变分片日志快照、未知时间筛选与安全 CSV 导出 (R19/V25)</h1>
+<p>通过 OPEN_LOG_SNAPSHOT 锁定可读区段并核对逐片 SHA-256 与 128 B 记录 CRC32；支持勾选包含冷启动 UNSYNC 无 UTC 记录；CSV 自动对 &#x27;= + - @&#x27; 开头单元前置单引号防注入。</p>
+<p class="meta">Topic ID: logs_audit | Contexts: ops.logs, E_SNAPSHOT_EXPIRED, OPEN_LOG_SNAPSHOT</p>
+</body>
+</html>

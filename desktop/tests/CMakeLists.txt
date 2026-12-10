@@ -153,6 +153,7 @@ add_test(NAME tst_scan_inspection_gui COMMAND ${Python3_EXECUTABLE}
 
 add_executable(tst_project_copy tst_project_copy.cpp)
 target_link_libraries(tst_project_copy PRIVATE FireSystemCore Qt6::Test)
-add_test(NAME tst_project_copy COMMAND tst_project_copy -o -,txt)
+add_test(NAME tst_project_copy COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_project_copy_gui.py" --native "$<TARGET_FILE:tst_project_copy>")
 add_test(NAME tst_project_copy_gui COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_project_copy_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/handoff_gui")
