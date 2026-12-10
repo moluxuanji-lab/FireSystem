@@ -1,0 +1,67 @@
+# Prepare an out-of-tree build copy. Never edit the pinned vendor checkout.
+function(firesystem_prepare_fluentui output)
+    find_package(Git REQUIRED)
+    set(_original "${CMAKE_CURRENT_SOURCE_DIR}/third_party/FluentUI")
+    set(_patch "${CMAKE_CURRENT_SOURCE_DIR}/third_party/patches/FluentUI-build-portability.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_patch}")
+    file(READ "${_patch}" _patch_bytes)
+    string(REPLACE "\r\n" "\n" _patch_bytes "${_patch_bytes}")
+    string(SHA256 _patch_sha "${_patch_bytes}")
+    string(SUBSTRING "${_patch_sha}" 0 16 _version)
+    set(_parent "${CMAKE_CURRENT_BINARY_DIR}/vendor")
+    set(_copy "${_parent}/FluentUI-${_version}")
+    set(_inputs
+        "src/CMakeLists.txt|b62541781a1edbf01b5ae070508ca3c88393bb507a02179f7613d17a66d0cc25"
+        "src/qrcode/qrencode.cpp|6bb37883f34a7b63fe4945271d3e455d4b8e8f62b5f4aefd96f9b92a15520d15"
+        "src/qrcode/split.cpp|8ed1af4414b5628845519581c82bf51ba2b4dee1f8352c1fd01b50afcd0a0ed7"
+    )
+    foreach(_entry IN LISTS _inputs)
+        string(REPLACE "|" ";" _pair "${_entry}")
+        list(GET _pair 0 _name)
+        list(GET _pair 1 _sha)
+        set(_path "${_original}/${_name}")
+        if(NOT EXISTS "${_path}")
+            message(FATAL_ERROR "Missing FluentUI submodule source: ${_name}")
+        endif()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_path}")
+        file(READ "${_path}" _content)
+        string(REPLACE "\r\n" "\n" _content "${_content}")
+        string(SHA256 _actual "${_content}")
+        if(NOT _actual STREQUAL _sha)
+            message(FATAL_ERROR "The pinned FluentUI input ${_name} does not match the portability patch")
+        endif()
+    endforeach()
+
+    # Both the selected inputs and patch are normalized because Windows Git
+    # may check out text as CRLF. Only the generated copy can be modified.
+    file(MAKE_DIRECTORY "${_parent}")
+    set(_normalized_patch "${_parent}/FluentUI-${_version}.patch")
+    file(WRITE "${_normalized_patch}" "${_patch_bytes}")
+    # Prevent Git from resolving the parent source repository if the build
+    # directory itself is inside that repository.
+    set(_apply "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${_parent}" "${GIT_EXECUTABLE}" apply)
+    if(NOT EXISTS "${_copy}/.firesystem-prepared")
+        file(COPY "${_original}/" DESTINATION "${_copy}" PATTERN ".git" EXCLUDE)
+        foreach(_entry IN LISTS _inputs)
+            string(REPLACE "|" ";" _pair "${_entry}")
+            list(GET _pair 0 _name)
+            file(READ "${_original}/${_name}" _content)
+            string(REPLACE "\r\n" "\n" _content "${_content}")
+            file(WRITE "${_copy}/${_name}" "${_content}")
+        endforeach()
+        execute_process(COMMAND ${_apply} --whitespace=error-all "${_normalized_patch}"
+            WORKING_DIRECTORY "${_copy}" RESULT_VARIABLE _status ERROR_VARIABLE _details)
+        if(NOT _status EQUAL 0)
+            message(FATAL_ERROR "Unable to apply the pinned FluentUI build patch: ${_details}")
+        endif()
+    endif()
+    execute_process(COMMAND ${_apply} --reverse --check "${_normalized_patch}"
+        WORKING_DIRECTORY "${_copy}" RESULT_VARIABLE _verified)
+    if(NOT _verified EQUAL 0)
+        message(FATAL_ERROR "FluentUI patch readback verification failed")
+    endif()
+    if(NOT EXISTS "${_copy}/.firesystem-prepared")
+        file(WRITE "${_copy}/.firesystem-prepared" "${_patch_sha}\n")
+    endif()
+    set(${output} "${_copy}" PARENT_SCOPE)
+endfunction()

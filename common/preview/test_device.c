@@ -1,4 +1,6 @@
 #include "image.h"
+/* Test assertions must remain active in Release without target flag overrides. */
+#undef NDEBUG
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>

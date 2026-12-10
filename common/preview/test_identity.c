@@ -1,4 +1,6 @@
 #include "identity.h"
+/* Test assertions must remain active in Release without target flag overrides. */
+#undef NDEBUG
 #include <assert.h>
 #include <string.h>
 /* Explicit synthetic provider, not read from an actual chip. */

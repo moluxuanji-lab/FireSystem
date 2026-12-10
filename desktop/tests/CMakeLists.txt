@@ -20,6 +20,7 @@ add_executable(tst_settings_ui
 
 target_include_directories(tst_settings_ui
     PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src"
         "${CMAKE_SOURCE_DIR}/third_party/FluentUI/src"
 )
 
@@ -31,16 +32,14 @@ target_compile_definitions(tst_settings_ui
 
 target_link_libraries(tst_settings_ui
     PRIVATE
-        FireSystemCore
-        FireSystemUI
+        # The static QML plugin brings the backing UI, Core and FluentUI
+        # transitively. Listing those archives again repeats them on Darwin.
         FireSystemUIplugin
         Qt6::Core
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::Widgets
         Qt6::QuickTest
-        fluentui
-        fluentuiplugin
 )
 
 add_test(NAME tst_settings_ui
@@ -65,18 +64,13 @@ add_test(NAME tst_graph_preview COMMAND tst_graph_preview -o -,txt)
 
 add_executable(tst_virtual_device ../../common/preview/test_device.c ../../common/preview/image.c ../../common/preview/scan.c)
 if(MSVC)
-    target_compile_options(tst_virtual_device PRIVATE /UNDEBUG /O2)
+    target_compile_options(tst_virtual_device PRIVATE /O2)
 else()
-    target_compile_options(tst_virtual_device PRIVATE -UNDEBUG -O2)
+    target_compile_options(tst_virtual_device PRIVATE -O2)
 endif()
 add_test(NAME tst_virtual_device COMMAND tst_virtual_device)
 
 add_executable(tst_portable_scan ../../common/preview/test_scan.c ../../common/preview/scan.c)
-if(MSVC)
-    target_compile_options(tst_portable_scan PRIVATE /UNDEBUG)
-else()
-    target_compile_options(tst_portable_scan PRIVATE -UNDEBUG)
-endif()
 add_test(NAME tst_portable_scan COMMAND tst_portable_scan)
 
 add_executable(tst_offline_project tst_offline_project.cpp)
@@ -94,11 +88,6 @@ foreach(t tst_virtual_workbench tst_settings_ui)
 endforeach()
 
 add_executable(tst_device_identity ../../common/preview/test_identity.c ../../common/preview/identity.c)
-if(MSVC)
-    target_compile_options(tst_device_identity PRIVATE /UNDEBUG)
-else()
-    target_compile_options(tst_device_identity PRIVATE -UNDEBUG)
-endif()
 add_test(NAME tst_device_identity COMMAND tst_device_identity)
 add_executable(tst_maintenance_adapters tst_maintenance_adapters.cpp)
 target_link_libraries(tst_maintenance_adapters PRIVATE FireSystemCore Qt6::Test)

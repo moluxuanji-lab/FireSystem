@@ -1,0 +1,68 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -122,7 +122,7 @@
+ endif ()
+ 
+ if (FLUENTUI_BUILD_STATIC_LIB)
+-    set(PLUGIN_TARGET_NAME "")
++    set(PLUGIN_TARGET_NAME "${PROJECT_NAME}plugin")
+ else ()
+     #如果是动态库，则使用插件目标作为其自己的支持目标来定义 QML 模块，在这种情况下，模块必须在运行时动态加载，并且不能由其他目标直接链接到
+     set(PLUGIN_TARGET_NAME ${PROJECT_NAME})
+diff --git a/src/qrcode/qrencode.cpp b/src/qrcode/qrencode.cpp
+--- a/src/qrcode/qrencode.cpp
++++ b/src/qrcode/qrencode.cpp
+@@ -479,7 +479,7 @@
+ 		for(j = 0; j < 8; j++) {
+ 			p = FrameFiller_next(&filler);
+ 			if(p == NULL)  goto EXIT;
+-			*p = 0x02 | ((bit & code) != 0);
++			*p = ((bit & code) != 0) ? 0x03 : 0x02;
+ 			bit = bit >> 1;
+ 		}
+ 	}
+@@ -573,7 +573,7 @@
+ 		for(j = 0; j < length; j++) {
+ 			p = FrameFiller_next(&filler);
+ 			if(p == NULL) goto EXIT;
+-			*p = 0x02 | ((bit & code) != 0);
++			*p = ((bit & code) != 0) ? 0x03 : 0x02;
+ 			bit = bit >> 1;
+ 		}
+ 	}
+diff --git a/src/qrcode/split.cpp b/src/qrcode/split.cpp
+--- a/src/qrcode/split.cpp
++++ b/src/qrcode/split.cpp
+@@ -39,16 +39,17 @@
+ #define isdigit(__c__) ((unsigned char)((signed char)(__c__) - '0') < 10)
+ #define isalnum(__c__) (QRinput_lookAnTable(__c__) >= 0)
+ 
+-#if !HAVE_STRDUP
+-#undef strdup
+-char *strdup(const char *s)
+-{
++static char *Split_duplicateString(const char *s)
++{
++#if HAVE_STRDUP
++	return strdup(s);
++#else
+ 	size_t len = strlen(s) + 1;
+ 	void *newstring = malloc(len);
+ 	if(newstring == NULL) return NULL;
+ 	return (char *)memcpy(newstring, s, len);
+-}
+ #endif
++}
+ 
+ static QRencodeMode Split_identifyMode(const char *string, QRencodeMode hint)
+ {
+@@ -281,7 +282,7 @@
+ 	char *newstr, *p;
+ 	QRencodeMode mode;
+ 
+-	newstr = strdup(str);
++	newstr = Split_duplicateString(str);
+ 	if(newstr == NULL) return NULL;
+ 
+ 	p = newstr;
