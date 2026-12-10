@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSet>
 #include <QTemporaryFile>
 #include <algorithm>
@@ -247,15 +248,24 @@ QString writeNew(const QString &canonicalPath, const QJsonObject &document,
     const auto checked = decode(bytes);
     if (!checked.error.isEmpty()) return checked.error;
 
-    QTemporaryFile staged(QFileInfo(path).absolutePath() + "/.firesystem-copy-XXXXXX");
-    if (!staged.open() || staged.write(bytes) != bytes.size() || !staged.flush())
-        return QStringLiteral("不能写入目标目录，未创建交接包");
-    const auto name = staged.fileName(); // materialize Linux unnamed temporary files before close
-    if (name.isEmpty()) return QStringLiteral("目标文件系统不能安全创建交接包");
+    QString stagingPath;
+    const auto cleanupStage = qScopeGuard([&stagingPath] {
+        if (!stagingPath.isEmpty()) QFile::remove(stagingPath);
+    });
+    {
+        QTemporaryFile staged(QFileInfo(path).absolutePath() + "/.firesystem-copy-XXXXXX");
+        if (!staged.open() || staged.write(bytes) != bytes.size() || !staged.flush())
+            return QStringLiteral("不能写入目标目录，未创建交接包");
+        const auto materialized = staged.fileName();
+        if (materialized.isEmpty()) return QStringLiteral("目标文件系统不能安全创建交接包");
 #ifndef Q_OS_WIN
-    if (::fsync(staged.handle()) != 0) return QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
+        if (::fsync(staged.handle()) != 0) return QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
 #endif
-    staged.close();
+        stagingPath = materialized;
+        // QTemporaryFile::close() keeps its native handle; only ending the
+        // writer's lifetime releases it before a Windows no-replace rename.
+        staged.setAutoRemove(false);
+    }
     if (beforePublish) {
         const auto denied = beforePublish();
         if (!denied.isEmpty()) return denied;
@@ -267,16 +277,22 @@ QString writeNew(const QString &canonicalPath, const QJsonObject &document,
     // Publish fully written bytes in one no-clobber filesystem operation.
     // Do not use QFile::rename's copy fallback or QSaveFile's replacement.
 #ifdef Q_OS_WIN
-    const auto src = QDir::toNativeSeparators(name), dst = QDir::toNativeSeparators(path);
+    const auto src = QDir::toNativeSeparators(stagingPath), dst = QDir::toNativeSeparators(path);
     const bool committed = MoveFileExW(reinterpret_cast<LPCWSTR>(src.utf16()),
                                        reinterpret_cast<LPCWSTR>(dst.utf16()), MOVEFILE_WRITE_THROUGH) != 0;
+    if (committed) stagingPath.clear(); // Native move already removed the staging name.
+    const auto moveError = committed ? ERROR_SUCCESS : GetLastError();
 #else
-    const bool committed = ::link(QFile::encodeName(name).constData(), QFile::encodeName(path).constData()) == 0;
+    const bool committed = ::link(QFile::encodeName(stagingPath).constData(), QFile::encodeName(path).constData()) == 0;
 #endif
     if (committed) return {};
     const QFileInfo collision(path);
-    return collision.exists() || collision.isSymLink()
-        ? QStringLiteral("目标已存在，不能覆盖，请换一个新文件名")
-        : QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
+    if (collision.exists() || collision.isSymLink())
+        return QStringLiteral("目标已存在，不能覆盖，请换一个新文件名");
+#ifdef Q_OS_WIN
+    return QStringLiteral("不能安全写入新交接包；未覆盖任何文件（Windows 错误 %1）").arg(moveError);
+#else
+    return QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
+#endif
 }
 } // namespace FireSystem::ProjectHandoff
