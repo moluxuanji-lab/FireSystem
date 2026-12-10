@@ -138,3 +138,9 @@ target_link_libraries(tst_input_migration PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_input_migration COMMAND tst_input_migration -o -,txt)
 add_test(NAME tst_input_migration_gui COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_input_migration_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/migration_gui")
+
+add_executable(tst_project_comparison tst_project_comparison.cpp)
+target_link_libraries(tst_project_comparison PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_project_comparison COMMAND tst_project_comparison -o -,txt)
+add_test(NAME tst_project_comparison_gui COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_project_comparison_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/comparison_gui")

@@ -21,6 +21,10 @@ qt_add_library(${CORE_TARGET} STATIC
     ../../common/preview/image.h
     ../../common/preview/scan.c
     ../../common/preview/scan.h
+    core/HandoffReview.h
+    core/HandoffReview.cpp
+    core/ProjectComparison.h
+    core/ProjectComparison.cpp
     core/ProjectHandoff.h
     core/ProjectHandoff.cpp
     core/InputMigration.h
@@ -104,6 +108,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/pages/GraphDesignerPage.qml
         qml/pages/ScenarioBookPage.qml
         qml/pages/ProjectHandoffPage.qml
+        qml/pages/ProjectReviewPage.qml
         qml/pages/InputMigrationPage.qml
         qml/pages/ProjectProfilePage.qml
         qml/pages/WorkflowPreviewPage.qml

@@ -40,6 +40,7 @@ SettingsService::SettingsService(const QString &storageDir, int pbkdf2Rounds, QO
     QString initErr;
     m_accounts.initialize(&initErr);
     m_virtualBench.setOfflineStore(storageDir);
+    connect(&m_handoffReview,&HandoffReview::changed,this,&SettingsService::handoffReviewChanged);
 
     m_currentPage = accessLanding();
 }
@@ -66,6 +67,7 @@ constexpr PageEntry pages[] = {
     {"graph-designer","可编程流程图","flow","engineering"},
     {"scenario-book","验收工况","log","engineering"},
     {"project-handoff","工程交接","folder","engineering"},
+    {"project-review","版本比对","folder","engineering"},
     {"input-migration","输入迁移","folder","engineering"},
     {"maintenance", "维护工具", "settings", ""},
     {"controls", "控制与气瓶", "bottle", "maintenance"},
@@ -806,6 +808,22 @@ QVariantMap SettingsService::reopenInputMigration(const QString &token, bool bef
     return {{"ok", true}};
 }
 
+QVariantMap SettingsService::handoffReviewState() const
+{
+    return unlocked() ? m_handoffReview.state() : QVariantMap{};
+}
+void SettingsService::chooseHandoffReviewFile(int side,const QUrl &url)
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.choose(side,url);
+}
+void SettingsService::clearHandoffReviewFile(int side,bool cancelled)
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.clear(side,cancelled);
+}
+void SettingsService::compareHandoffReviewFiles()
+{
+    if (unlocked() && m_currentPage=="project-review") m_handoffReview.compare();
+}
 void SettingsService::cancelProjectHandoff()
 {
     m_handoffCheck.reset();
@@ -924,6 +942,7 @@ void SettingsService::navigateTo(const QString &page)
         emitError(licensed() ? QStringLiteral("请先登录") : QStringLiteral("请激活模拟许可"));
     }
     if (target != m_currentPage) {
+        if (m_currentPage=="project-review") m_handoffReview.reset();
         m_pendingSettings.reset();
         m_currentPage = target;
     }
@@ -932,6 +951,7 @@ void SettingsService::navigateTo(const QString &page)
 
 void SettingsService::refreshAccessAndClearTransients()
 {
+    m_handoffReview.reset();
     m_handoffCheck.reset();
     m_inputMigrationCheck.reset();
     m_scenarioRevision.clear();

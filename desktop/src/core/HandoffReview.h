@@ -1,0 +1,46 @@
+#pragma once
+
+#include "ProjectHandoff.h"
+
+#include <QFileSystemWatcher>
+#include <QObject>
+#include <QTimer>
+#include <QUrl>
+#include <QVariantMap>
+#include <array>
+
+namespace FireSystem {
+class HandoffReview : public QObject
+{
+    Q_OBJECT
+public:
+    explicit HandoffReview(QObject *parent = nullptr);
+    QVariantMap state() const;
+    void choose(int side, const QUrl &url);
+    void clear(int side, bool cancelled = false);
+    void compare();
+    void reset();
+    void recheck();
+
+signals:
+    void changed();
+
+private:
+    struct Selected {
+        QString path, status = QStringLiteral("empty"), error;
+        QVariantMap summary;
+        QByteArray digest;
+    };
+    static constexpr int sides = 2;
+    std::array<Selected, sides> m_sources;
+    QFileSystemWatcher m_watch;
+    QTimer m_settle, m_poll;
+    QVariantList m_groups;
+    QString m_error;
+    bool m_compared = false, m_sameId = false;
+
+    void startWatch();
+    void clearResult();
+    void rejectChanged(Selected &s);
+};
+}
