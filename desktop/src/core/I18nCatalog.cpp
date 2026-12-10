@@ -109,6 +109,7 @@ I18nCatalog::I18nCatalog(QObject *parent)
     add("运行总览", "Overview", "Обзор", "Übersicht", "Vue d’ensemble", "Vista general");
     add("设备监控", "Device monitor", "Мониторинг устройств", "Geräteüberwachung", "Suivi des équipements", "Monitor de equipos");
     add("告警中心", "Alarms", "Тревоги", "Alarme", "Alarmes", "Alarmas");
+    add("工程交接", "Project handoff", "Передача проекта", "Projektübergabe", "Transfert du projet", "Traspaso del proyecto");
     add("验收工况", "Acceptance scenarios", "Сценарии приёмки", "Abnahmeszenarien", "Scénarios de réception", "Escenarios de aceptación");
     add("离线工况包", "Offline scenario pack", "Автономный набор сценариев", "Offline-Szenarienpaket", "Lot de scénarios hors ligne", "Paquete de escenarios sin conexión");
     add("输入轨迹", "Input timeline", "Хронология входов", "Zeitverlauf der Eingänge", "Chronologie des entrées", "Cronología de entradas");

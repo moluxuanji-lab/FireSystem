@@ -20,6 +20,8 @@ WorkbenchPage {
     property bool dirty: false
     property bool unavailable: false
     property bool rejected: false
+    property string savedBinding: "empty"
+    readonly property bool needsBinding: savedBinding === "legacy" || savedBinding === "stale"
     property string notice: ""
     property string sampleNotice: ""
     property string expectationNotice: ""
@@ -69,6 +71,8 @@ WorkbenchPage {
         context = service.scenarioContext()
         epoch = service.draftEpoch
         const draft = resume ? service.uiDraft("scenarios") : ({})
+        const r = service.loadScenarioBook()
+        savedBinding = r.binding || "empty"
         live = ({}); undo = null
         if (draft.book && draft.book.projectId === context.projectId) {
             book = copy(draft.book)
@@ -79,7 +83,6 @@ WorkbenchPage {
             if (draft.editor && scenario && draft.editor.caseId === scenario.id) restoreFields(draft.editor)
             return
         }
-        const r = service.loadScenarioBook()
         dirty = false
         unavailable = !r.ok
         if (r.ok) {
@@ -117,7 +120,7 @@ WorkbenchPage {
     }
     function keep() {
         if (service && epoch >= 0 && !unavailable)
-            service.keepUiDraft("scenarios", epoch, {book:book, live:live, dirty:dirty, selected:selected,
+            service.keepUiDraft("scenarios", epoch, {book:book, live:live, dirty:dirty, editing:rowEditing, selected:selected,
                 editor:scenario ? {caseId:scenario.id, name:caseName.text, end:endAt.value, tab:tabs.currentIndex,
                     headerPending:caseName.text.trim()!==scenario.name || endAt.value!==scenario.endMs,
                     samplePending:samplePending, expectationPending:expectationPending,
@@ -132,6 +135,7 @@ WorkbenchPage {
             if (next.projectId !== page.context.projectId) page.load(true)
             else {
                 page.context = next
+                page.savedBinding = page.service.loadScenarioBook().binding || "empty"
                 page.live = ({})
             }
         }
@@ -273,8 +277,8 @@ WorkbenchPage {
     }
     function save() {
         if (rowEditing || unavailable) return false
-        const r = service.saveScenarioBook(book)
-        if (r.ok) { dirty = false; undo = null }
+        const r = service.saveScenarioBook(book, needsBinding)
+        if (r.ok) { dirty = false; undo = null; savedBinding = r.binding }
         announce(r.ok,r.ok ? t("已保存工况及证据到本机，未改工程文件") : r.error)
         return r.ok
     }
@@ -317,12 +321,18 @@ WorkbenchPage {
         }
         Text { Layout.fillWidth:true; wrapMode:Text.Wrap; color:WorkbenchStyle.muted
             text:page.t("只复跑已应用的本地流程，不连接设备，不改变工程镜像。重新打开同一离线工程会读取本机工况包。") }
+        NoticeBanner {
+            objectName:"scenarioBindingWarning"; Layout.fillWidth:true; visible:page.needsBinding; kind:"warning"
+            text:page.savedBinding==="legacy"
+                ? page.t("旧工况没有版本记录。先核对当前工程和映射，再明确绑定并保存，才能交接。")
+                : page.t("本机工况原属其他工程版本。先核对改动和映射；确认后才能绑定当前版本并交接。")
+        }
         NoticeBanner { objectName:"scenarioDraftWarning"; Layout.fillWidth:true; visible:!!page.context.graphDraftPending; kind:"warning"
             text:page.t("流程图有未应用改动。旧结果不能使用，请先应用或撤销流程草稿。") }
         Flow {
             Layout.fillWidth:true; spacing:8
-            WorkbenchButton { objectName:"scenarioSave"; text:page.t("保存工况"); primary:true
-                disabled:page.unavailable || !page.dirty || page.rowEditing; onClicked:page.save() }
+            WorkbenchButton { objectName:"scenarioSave"; text:page.t(page.needsBinding?"绑定当前版本并保存":"保存工况"); primary:true
+                disabled:page.unavailable || (!page.dirty && !page.needsBinding) || page.rowEditing; onClicked:page.save() }
             WorkbenchButton { objectName:"scenarioReload"; text:page.t("读取已保存"); disabled:page.dirty || page.rowEditing; onClicked:page.load(false) }
             WorkbenchButton { objectName:"scenarioRunOne"; text:page.t("运行当前"); disabled:!page.canRun || !page.scenario || page.rowEditing; onClicked:page.run(false) }
             WorkbenchButton { objectName:"scenarioRunAll"; text:page.t("运行整组"); disabled:!page.canRun || page.rowEditing; onClicked:page.run(true) }

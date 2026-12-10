@@ -1,0 +1,163 @@
+#include "ProjectHandoff.h"
+#include "OfflineProject.h"
+#include "ScenarioBook.h"
+#include "WorkflowPreview.h"
+
+#include <QCryptographicHash>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QSet>
+
+namespace FireSystem::ProjectHandoff {
+namespace {
+const QString format = QStringLiteral("firesystem.project-handoff");
+
+bool keys(const QJsonObject &obj, std::initializer_list<const char *> fields)
+{
+    if (obj.size() != int(fields.size())) return false;
+    for (const auto *key : fields) if (!obj.contains(key)) return false;
+    return true;
+}
+
+QJsonObject byId(const QJsonArray &rows, const QJsonValue &id)
+{
+    for (const auto &v : rows) {
+        const auto row = v.toObject();
+        if (row.value("id") == id) return row;
+    }
+    return {};
+}
+
+QJsonObject fingerprint(const QJsonObject &project, const QJsonObject &scenarios)
+{
+    auto result = scope(project);
+    result["scenariosSha256"] = ScenarioBook::digest(scenarios);
+    return result;
+}
+
+Bundle bad(const QString &reason) { return {{}, {}, {}, reason}; }
+} // namespace
+
+QJsonObject scope(const QJsonObject &project)
+{
+    return {{"projectSha256", ScenarioBook::digest(project)},
+            {"graphSha256", ScenarioBook::digest(project["workflow"].toObject())}};
+}
+
+QString checkScenarios(const QJsonObject &project, const QJsonObject &book)
+{
+    const auto reason = ScenarioBook::validate(book, project["projectId"].toString());
+    if (!reason.isEmpty()) return reason;
+    auto graph = project["workflow"].toObject();
+    if (graph["format"] != "firesystem.scan-graph") graph = WorkflowPreview::asGraph(graph);
+    const auto inputs = graph["inputs"].toArray(), outputs = graph["outputs"].toArray(), actions = graph["actions"].toArray();
+    const int period = graph["scanMs"].toInt();
+    int index = 0;
+    for (const auto &value : book["cases"].toArray()) {
+        ++index;
+        const auto c = value.toObject();
+        const auto location = [index](const QString &detail) {
+            return QStringLiteral("工况 %1 无法交接：%2").arg(index).arg(detail);
+        };
+        const int end = c["endMs"].toInt();
+        if (!period || end % period || end / period > 10000)
+            return location(QStringLiteral("结束时间未对齐扫描周期或超出范围"));
+        int previous = -1;
+        QSet<QString> observed;
+        for (const auto &entry : c["samples"].toArray()) {
+            const auto s = entry.toObject();
+            const auto id = s["input"];
+            const auto in = byId(inputs, id);
+            const int at = s["timeMs"].toInt();
+            if (at != previous) observed.clear();
+            if (at < previous || at > end || at % period || observed.contains(id.toString()))
+                return location(QStringLiteral("输入时刻无效或同一通道重复"));
+            if (in.isEmpty() || in["physical"] != s["physical"])
+                return location(QStringLiteral("输入 %1 的物理映射与当前流程不一致").arg(id.toString()));
+            if (in["kind"] == "digital" && !s["value"].isNull() && s["value"].toInt() != 0 && s["value"].toInt() != 1)
+                return location(QStringLiteral("数字输入只能使用 0、1 或离线"));
+            observed.insert(id.toString());
+            previous = at;
+        }
+        if (c["expectations"].toArray().isEmpty()) return location(QStringLiteral("尚未设置预期"));
+        for (const auto &entry : c["expectations"].toArray()) {
+            const auto e = entry.toObject();
+            if (e["kind"] == "output") {
+                if (byId(outputs, e["subject"]).isEmpty()) return location(QStringLiteral("逻辑输出 %1 不存在").arg(e["subject"].toString()));
+            } else {
+                const auto action = byId(actions, e["subject"]);
+                const int from = e["fromMs"].toInt(), to = e["toMs"].toInt();
+                if (from > to || to > end) return location(QStringLiteral("预期事件窗口无效"));
+                if ((action["op"] != "alarm" && action["op"] != "log") || action["code"] != e["code"])
+                    return location(QStringLiteral("动作 %1 或事件代码已失效").arg(e["subject"].toString()));
+            }
+        }
+    }
+    return {};
+}
+
+QJsonObject encode(const QJsonObject &project, const QJsonObject &book)
+{
+    auto definitions = scope(project);
+    definitions["projectId"] = project["projectId"];
+    definitions["cases"] = book["cases"];
+    return {{"format", format}, {"version", 1}, {"project", project}, {"scenarios", definitions},
+            {"integrity", fingerprint(project, definitions)}};
+}
+
+Bundle decode(const QByteArray &bytes)
+{
+    if (bytes.isEmpty() || bytes.size() > maxBytes) return bad(QStringLiteral("交接包为空或超过 768 KiB"));
+    QJsonParseError parse;
+    const auto document = QJsonDocument::fromJson(bytes, &parse);
+    const auto value = document.object();
+    if (parse.error != QJsonParseError::NoError || !document.isObject())
+        return bad(QStringLiteral("交接包损坏或不是完整 JSON"));
+    if (value["format"] != format || value["version"].toInteger() != 1)
+        return bad(QStringLiteral("不支持的工程交接包版本或类型"));
+    if (!keys(value, {"format", "version", "project", "scenarios", "integrity"}))
+        return bad(QStringLiteral("交接包字段不完整或包含其他类型的数据"));
+    const auto project = value["project"].toObject(), definitions = value["scenarios"].toObject();
+    const auto projectError = OfflineProject::error(project);
+    if (!projectError.isEmpty()) return bad(projectError);
+    if (!keys(definitions, {"projectId", "projectSha256", "graphSha256", "cases"}) || !definitions["cases"].isArray())
+        return bad(QStringLiteral("工况定义不完整或包含历史记录"));
+    const auto binding = scope(project);
+    if (definitions["projectId"] != project["projectId"] || definitions["projectSha256"] != binding["projectSha256"]
+        || definitions["graphSha256"] != binding["graphSha256"])
+        return bad(QStringLiteral("工况与工程标识或流程版本不匹配"));
+    if (!value["integrity"].isObject() || value["integrity"].toObject() != fingerprint(project, definitions))
+        return bad(QStringLiteral("交接包摘要不匹配，文件可能已被改写"));
+    auto book = ScenarioBook::blank(project["projectId"].toString());
+    book["cases"] = definitions["cases"];
+    book["scope"] = binding;
+    const auto bookError = checkScenarios(project, book);
+    if (!bookError.isEmpty()) return bad(bookError);
+    return {project, book, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), {}};
+}
+
+Bundle read(const QString &path)
+{
+    QFile in(path);
+    if (!QFileInfo(path).isFile() || !in.open(QIODevice::ReadOnly)) return bad(QStringLiteral("无法打开本地交接包"));
+    if (in.size() > maxBytes) return bad(QStringLiteral("交接包超过 768 KiB"));
+    const auto bytes = in.read(maxBytes + 1);
+    if (in.error() != QFile::NoError) return bad(QStringLiteral("无法完整读取本地交接包"));
+    return decode(bytes);
+}
+
+QString write(const QString &path, const QJsonObject &document)
+{
+    const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
+    const auto checked = decode(bytes);
+    if (!checked.error.isEmpty()) return checked.error;
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        return QStringLiteral("交接包保存失败，原文件未被覆盖");
+    return {};
+}
+} // namespace FireSystem::ProjectHandoff

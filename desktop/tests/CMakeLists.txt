@@ -137,3 +137,9 @@ target_link_libraries(tst_scenario_book PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_scenario_book COMMAND tst_scenario_book -o -,txt)
 add_test(NAME tst_scenario_gui_cold_restart COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_scenario_cold_restart.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/scenarios_gui")
+
+add_executable(tst_project_handoff tst_project_handoff.cpp)
+target_link_libraries(tst_project_handoff PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_project_handoff COMMAND tst_project_handoff -o -,txt)
+add_test(NAME tst_project_handoff_gui COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_handoff_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/handoff_gui")

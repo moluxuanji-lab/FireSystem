@@ -61,6 +61,17 @@ public:
         return ptr;
     }
 
+    Q_INVOKABLE QObject *createCleanHandoffService(const QString &side)
+    {
+        if (evidenceDir().isEmpty() || (side!="author" && side!="reader")) return nullptr;
+        const QString storage = QDir(evidenceDir()).filePath("handoff-"+side);
+        if (QFileInfo::exists(storage) || !QDir().mkpath(storage)) return nullptr;
+        auto svc = std::make_unique<FireSystem::SettingsService>(storage, 1000, this);
+        auto *ptr = svc.get();
+        m_services.push_back(std::move(svc));
+        return ptr;
+    }
+
     Q_INVOKABLE bool blockAuditFile(QObject *svc)
     {
         const QString path=m_auditFiles.value(svc);

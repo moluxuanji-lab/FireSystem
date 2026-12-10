@@ -15,17 +15,31 @@ WorkbenchPage {
     property bool bad: false
     property var bindings: []
     property int owningEpoch: -1
+    property string mappingBase: ""
+    readonly property bool mappingPending: mappingBase!=="" && JSON.stringify(mappingValues())!==mappingBase
+    function mappingValues(){return [bus.currentIndex,key.text,bytePos.value,codec.currentIndex,logical.currentIndex]}
+    function resetMappingBase(){mappingBase=JSON.stringify(mappingValues())}
+    function restoreMapping(v){bus.currentIndex=v[0];key.text=v[1];bytePos.value=v[2];codec.currentIndex=v[3];logical.currentIndex=v[4]}
     readonly property var controls: [projectId,projectName,mode,ip,mask,gateway,canRate,allowIds,baud,bits,parity,stops]
     function raw(){return controls.map(c=>c.currentIndex!==undefined?c.currentIndex:c.text)}
     function restoreDraft(){
         if(!service)return
         fill(service.activeOfflineProject);owningEpoch=service.draftEpoch
         const draft=service.uiDraft("project");if(draft.bindings!==undefined)bindings=draft.bindings
+        resetMappingBase()
+        if(draft.mapping){restoreMapping(draft.mapping.values);mappingBase=draft.mapping.baseline}
         const x=draft.values
         if(!x||x.length!==controls.length)return
         for(let i=0;i<x.length;i++){const c=controls[i];if(c.currentIndex!==undefined)c.currentIndex=x[i];else c.text=x[i]}
     }
-    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("project",owningEpoch,{values:raw(),bindings:bindings})
+    function rememberForm() {
+        if (!service || owningEpoch<0) return
+        const current=readForm()
+        service.keepUiDraft("project",owningEpoch,{values:raw(),bindings:bindings,
+            dirty:mappingPending || !current || service.projectFormDirty(current),
+            mapping:mappingPending?{values:mappingValues(),baseline:mappingBase}:null})
+    }
+    Component.onDestruction: rememberForm()
     function t(k) { return i18n ? i18n.t(k, i18n.revision) : k }
     function setMessage(ok, key) { bad = !ok; messageKey = key }
     function fill(p) {
@@ -40,6 +54,7 @@ WorkbenchPage {
         bits.currentIndex = bits.model.indexOf(p.rs485.dataBits)
         parity.currentIndex = parity.model.indexOf(p.rs485.parity)
         stops.currentIndex = stops.model.indexOf(p.rs485.stopBits)
+        resetMappingBase()
     }
     function readForm() {
         let allow = []
@@ -61,6 +76,7 @@ WorkbenchPage {
         return out
     }
     function applyForm() {
+        if(mappingPending){setMessage(false,"请先加入或放弃正在编辑的接收映射");return false}
         const p=readForm()
         if (!p) { setMessage(false,"CAN 参数或允许 ID 无效"); return false }
         const r=service.applyProjectDomain("project",p)
@@ -177,7 +193,12 @@ WorkbenchPage {
             if(!(bus.currentIndex===2 ? /^[0-9]{1,3}$/.test(key.text.trim()) : /^(0x[0-9a-f]{1,8}|[0-9]{1,9})$/i.test(key.text.trim()))){page.setMessage(false,"帧 ID 或串口站号无效");return}
             const b={source:["std","ext","rs485"][bus.currentIndex],id:Number(key.text),offset:bytePos.value,codec:codec.currentText,input:logical.currentText}
             page.bindings=page.bindings.filter(r=>r.input!==b.input).concat([b])
+            page.resetMappingBase()
         }}
+        WorkbenchButton {objectName:"bindingDiscard";text:page.t("放弃未提交映射");visible:page.mappingPending
+            onClicked:page.restoreMapping(JSON.parse(page.mappingBase))}
+        Text {visible:page.mappingPending;Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted
+            text:page.t("这一行尚未加入工程。先加入或放弃，再应用和交接。")}
         Repeater {model:page.bindings;delegate:RowLayout {
             required property var modelData
             Layout.fillWidth:true

@@ -161,7 +161,14 @@ QJsonObject blank(const QString &projectId)
 
 QString validate(const QJsonObject &document, const QString &projectId)
 {
-    if (!keys(document, {"format", "version", "projectId", "cases", "reports"}) || document["format"] != format
+    auto base = document;
+    const auto scope = base.take("scope");
+    if (!scope.isUndefined()) {
+        const auto binding = scope.toObject();
+        if (!keys(binding, {"projectSha256", "graphSha256"}) || !sha(binding["projectSha256"]) || !sha(binding["graphSha256"]))
+            return QStringLiteral("工况包的工程版本绑定无效");
+    }
+    if (!keys(base, {"format", "version", "projectId", "cases", "reports"}) || document["format"] != format
         || !boundedInteger(document["version"], 1, 1) || !projectToken(document["projectId"]))
         return QStringLiteral("不是受支持的工况包（版本 1）");
     if (document["projectId"] != projectId) return QStringLiteral("工况包不属于当前工程");

@@ -148,7 +148,13 @@ public:
     Q_INVOKABLE QVariantMap exportVirtualJournal(const QUrl &url) const;
     Q_INVOKABLE QVariantMap scenarioContext() const;
     Q_INVOKABLE QVariantMap loadScenarioBook() const;
-    Q_INVOKABLE QVariantMap saveScenarioBook(const QVariantMap &document) const;
+    Q_INVOKABLE QVariantMap saveScenarioBook(const QVariantMap &document, bool adopt = false) const;
+    Q_INVOKABLE bool projectFormDirty(const QVariantMap &form) const;
+    Q_INVOKABLE QVariantMap projectHandoffStatus() const;
+    Q_INVOKABLE QVariantMap exportProjectHandoff(const QUrl &url) const;
+    Q_INVOKABLE QVariantMap inspectProjectHandoff(const QUrl &url);
+    Q_INVOKABLE QVariantMap importProjectHandoff(const QString &token);
+    Q_INVOKABLE void cancelProjectHandoff();
     Q_INVOKABLE QVariantMap runScenarioBook(const QVariantMap &document, const QString &caseId) const;
     Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
     Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
@@ -212,10 +218,22 @@ signals:
     void stateChanged();
     void virtualBenchChanged();
     void offlineProjectChanged();
+    void uiDraftChanged();
     void toastRequested(const QString &message, const QString &kind);
 
 private:
     QString scenarioBookPath(const QString &projectId) const;
+    QStringList handoffDrafts() const;
+    QVariantMap handoffExportData() const;
+    QString handoffConflict(const QJsonObject &project, const QJsonObject &book, bool *sameStored) const;
+    void publishProject(const QJsonObject &data, const QString &consumedDomain);
+    struct HandoffCheck {
+        QString token;
+        QString path;
+        QByteArray fileSha256;
+        QString activeSha256;
+    };
+    std::optional<HandoffCheck> m_handoffCheck;
     bool m_priorAuditPending=false;
     QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);
     struct PendingSettingsImport {

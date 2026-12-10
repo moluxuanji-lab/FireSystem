@@ -13,9 +13,27 @@ WorkbenchPage {
     property int owningEpoch:-1
     property var undoDraft:null
     property var frames: []
+    property string rowBase: ""
+    readonly property bool rowPending: rowBase!=="" && JSON.stringify(editorValues())!==rowBase
+    function editorValues() {
+        return [rowId.text,physical.text,opBox.currentIndex,arg1.currentIndex,arg2.currentIndex,
+                argNumber.value,annotation.text,logNote.text,logCapture.currentIndex]
+    }
+    function resetRowBase() { rowBase=JSON.stringify(editorValues()) }
+    function setEditor(v) {
+        rowId.text=v[0]; physical.text=v[1]; opBox.currentIndex=v[2]
+        arg1.currentIndex=v[3];arg2.currentIndex=v[4];argNumber.value=v[5]
+        annotation.text=v[6];logNote.text=v[7];logCapture.currentIndex=v[8]
+    }
+    function discardRow() {
+        if (rowBase!=="") setEditor(JSON.parse(rowBase))
+        invalid=false;notice=""
+    }
     function staleResult(){if(result){result=null;invalid=false;notice=t("输入已修改，请重新回放")}}
     onFramesChanged:staleResult()
-    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("graph",owningEpoch,{graph:graph,frames:frames,endMs:until.value})
+    Component.onDestruction:if(service&&owningEpoch>=0)service.keepUiDraft("graph",owningEpoch,
+        {graph:graph,frames:frames,endMs:until.value,rowPending:rowPending,
+         editor:rowPending?{group:category.currentIndex,selected:selected,baseline:rowBase,values:editorValues()}:null})
     property var result: null
     property int selected: -1
     property string notice: ""
@@ -75,6 +93,7 @@ WorkbenchPage {
         arg2.currentIndex=arg2.model.indexOf(r2)
         const number=row.ttlMs ?? row.maxPulseMs ?? row.value ?? row.ms ?? 0
         argNumber.value=number; annotation.text=row.code || "";logNote.text=row.text||"";logCapture.currentIndex=Math.max(0,logCapture.model.indexOf(row.capture||""))
+        resetRowBase()
     }
     function row() {
         const g=group,op=opBox.currentText,id=rowId.text.trim(),v=argNumber.value
@@ -109,14 +128,16 @@ WorkbenchPage {
             else return
         }else {if(idx<0||idx>=rows.length)return;rows.splice(idx,1);selected=-1}
         graph=n;result=null;invalid=false;notice=""
+        resetRowBase()
     }
     function applyGraph() {
+        if(rowPending){ invalid=true; notice=t("请先添加、更新或放弃正在编辑的行"); return false }
         const r=service.graphValidation(graph)
         if(!r.ok){invalid=true;notice=t("流程图无效")+" · "+(r.location || r.error);return false}
         const a=service.applyProjectDomain("graph",graph)
         if(a.ok)owningEpoch=service.draftEpoch;invalid=!a.ok;notice=a.ok?t("已应用到离线工程"):a.error;return a.ok
     }
-    function clearGraph() {undoDraft={graph:copy(graph),frames:copy(frames)};graph=blank();frames=[];result=null;selected=-1;notice="";invalid=false}
+    function clearGraph() {undoDraft={graph:copy(graph),frames:copy(frames)};graph=blank();frames=[];result=null;selected=-1;notice="";invalid=false;resetRowBase()}
     function replay() {
         result=service.simulateGraph(graph,frames,until.value)
         invalid=!result.ok;notice=result.ok?t("离线回放完成"):(result.error+" · "+(result.location||""))
@@ -129,6 +150,11 @@ WorkbenchPage {
         const draft=service?service.uiDraft("graph"):({})
         if(draft.graph){graph=copy(draft.graph);frames=copy(draft.frames);until.value=draft.endMs}
         scan.value=graph.scanMs
+        resetRowBase()
+        if(draft.editor && draft.rowPending){
+            category.currentIndex=draft.editor.group;selected=draft.editor.selected
+            setEditor(draft.editor.values);rowBase=draft.editor.baseline
+        }
     }
     Component.onCompleted: restore()
     PageHeader {service:page.service;parentLabel:page.t("工程配置");parentPage:"engineering";pageTitle:page.t("可编程流程图")}
@@ -209,9 +235,11 @@ WorkbenchPage {
         GridLayout {
             Layout.fillWidth:true;columns:2;columnSpacing:12;rowSpacing:8
             Text {color:WorkbenchStyle.ink;text:page.t("类别")}
-            WorkbenchComboBox {id:category;objectName:"graphCategory";model:page.groups;Layout.fillWidth:true;onCurrentIndexChanged:page.selected=-1}
+            WorkbenchComboBox {id:category;objectName:"graphCategory";model:page.groups;Layout.fillWidth:true;onCurrentIndexChanged:page.selected=-1
+                enabled:!page.rowPending; onActivated:page.resetRowBase()}
             Text {color:WorkbenchStyle.ink;text:page.t("现有条目")}
-            WorkbenchComboBox {id:pick;objectName:"graphExisting";model:page.options(page.group);Layout.fillWidth:true;currentIndex:page.selected;onActivated:i=>page.select(page.group,i)}
+            WorkbenchComboBox {id:pick;objectName:"graphExisting";model:page.options(page.group);Layout.fillWidth:true;currentIndex:page.selected
+                enabled:!page.rowPending;onActivated:i=>page.select(page.group,i)}
             Text {color:WorkbenchStyle.ink;text:page.t("标识")}
             FluTextBox {id:rowId;objectName:"graphId";maximumLength:40;Layout.fillWidth:true;placeholderText:"id"}
             Text {color:WorkbenchStyle.ink;text:page.t("类型")}
@@ -235,8 +263,11 @@ WorkbenchPage {
         RowLayout {
             WorkbenchButton {text:page.t("添加");objectName:"graphAdd";onClicked:page.put("add")}
             WorkbenchButton {text:page.t("更新选中项");objectName:"graphUpdate";disabled:page.selected<0;onClicked:page.put("update")}
-            WorkbenchButton {text:page.t("删除选中项");objectName:"graphRemove";disabled:page.selected<0;onClicked:page.put("remove")}
+            WorkbenchButton {text:page.t("删除选中项");objectName:"graphRemove";disabled:page.selected<0 || page.rowPending;onClicked:page.put("remove")}
+            WorkbenchButton {text:page.t("放弃未提交行");objectName:"graphDiscardRow";visible:page.rowPending;onClicked:page.discardRow()}
         }
+        Text {Layout.fillWidth:true;visible:page.rowPending;wrapMode:Text.Wrap;color:WorkbenchStyle.muted
+            text:page.t("这一行尚未加入流程。添加、更新或放弃后才能应用和交接。") }
     }
     SectionCard {
         Layout.fillWidth:true;title:page.t("离线回放");glyph:"pulse"
