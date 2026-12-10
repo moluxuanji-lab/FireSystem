@@ -308,6 +308,13 @@ WorkbenchPage {
         onTriggered: if (tabs.currentIndex === 2 && verdictLabel.visible) page.reveal(verdictLabel)
     }
 
+    Timer {
+        id: revealScan
+        interval: 80
+        property bool showSteps: false
+        onTriggered: if (tabs.currentIndex === 3) page.reveal(showSteps ? scanPane.stepAnchor : scanPane.controlAnchor)
+    }
+
     PageHeader { service:page.service; parentLabel:page.t("工程配置"); parentPage:"engineering"; pageTitle:page.t("验收工况") }
     SectionCard {
         Layout.fillWidth: true
@@ -387,10 +394,12 @@ WorkbenchPage {
             id:tabs; objectName:"scenarioTabs"; Layout.fillWidth:true
             background:Rectangle { color:WorkbenchStyle.surface; radius:6 }
             Repeater {
-                model:[page.t("输入轨迹"),page.t("预期"),page.t("结果")]
+                model:[page.t("输入轨迹"),page.t("预期"),page.t("结果"),page.t("逐拍诊断")]
                 TabButton {
                     id:tab
                     required property string modelData
+                    required property int index
+                    objectName:index===3?"scenarioScanTab":""
                     text:modelData; horizontalPadding:14
                     background:Rectangle {
                         radius:4; color:tab.checked?WorkbenchStyle.tint:WorkbenchStyle.surface
@@ -502,6 +511,10 @@ WorkbenchPage {
             Text { objectName:"scenarioResultProvenance"; Layout.fillWidth:true; visible:!!page.report; wrapMode:Text.Wrap; textFormat:Text.PlainText; color:WorkbenchStyle.muted
                 text:page.report? page.t("记录时间")+" "+page.report.utc+"  ·  "+page.t("工程版本")+" "+page.report.projectSha256.slice(0,12)
                     +"  ·  "+page.t("图版本")+" "+page.report.graphSha256.slice(0,12)+"  ·  "+page.t("工况版本")+" "+page.report.caseSha256.slice(0,12):"" }
+            WorkbenchButton {
+                objectName:"scenarioOpenScan"; text:page.t("检查当前工况")
+                onClicked:{tabs.currentIndex=3; revealScan.showSteps=false; revealScan.restart()}
+            }
             NoticeBanner { objectName:"scenarioRunReason"; Layout.fillWidth:true; kind:"warning"; visible:!!page.report && !!page.report.reason
                 text:page.report?(page.report.reason +(page.report.location?" · "+page.report.location:"")):"" }
             Text { objectName:"scenarioCoverage"; Layout.fillWidth:true; wrapMode:Text.Wrap; color:WorkbenchStyle.muted
@@ -529,6 +542,15 @@ WorkbenchPage {
                     }
                 }
             }
+        }
+        ScenarioScanPane {
+            id: scanPane
+            visible: tabs.currentIndex === 3; Layout.fillWidth: true
+            service: page.service; context: page.context; book: page.book
+            selectedCase: page.scenario
+            canInspect: page.canRun && !page.rowEditing
+            draftPending: page.dirty
+            onInspected: {revealScan.showSteps=true; revealScan.restart()}
         }
     }
 }

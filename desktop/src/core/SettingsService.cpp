@@ -1,5 +1,6 @@
 #include "SettingsService.h"
 #include "ProjectImage.h"
+#include <QRegularExpression>
 #include <QCryptographicHash>
 #include "SimulationJournal.h"
 #include "WorkflowPreview.h"
@@ -850,6 +851,31 @@ QVariantMap SettingsService::runScenarioBook(const QVariantMap &document, const 
     }
     if (reports.isEmpty()) return {{"ok", false}, {"error", QStringLiteral("没有选定可运行的工况")}};
     return {{"ok", true}, {"reports", reports}};
+}
+
+QVariantMap SettingsService::inspectScenarioScan(const QVariantMap &document, const QString &caseId, const QString &timeText) const
+{
+    const auto unavailable = [](const QString &error) {
+        return QVariantMap{{"ok", false}, {"status", QStringLiteral("unavailable")}, {"error", error}};
+    };
+    if (!unlocked()) return unavailable(QStringLiteral("请先解锁工作台"));
+    const auto context = scenarioContext();
+    if (context.value("graphDraftPending").toBool())
+        return unavailable(QStringLiteral("有未应用的流程草稿；请先应用或撤销，再查看逐拍状态"));
+    static const QRegularExpression wholeMs(QStringLiteral("\\A[0-9]{1,8}\\z"));
+    if (!wholeMs.match(timeText).hasMatch())
+        return unavailable(QStringLiteral("请输入整数毫秒，不自动换算或对齐"));
+    const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
+    const auto book = QJsonObject::fromVariantMap(document);
+    const auto error = ScenarioBook::validate(book, project["projectId"].toString());
+    if (!error.isEmpty()) return unavailable(error);
+    const auto graph = QJsonObject::fromVariantMap(context.value("graph").toMap());
+    for (const auto &item : book["cases"].toArray()) {
+        const auto scenario = item.toObject();
+        if (scenario["id"] == caseId)
+            return ScenarioBook::inspectScan(project, graph, scenario, timeText.toInt()).toVariantMap();
+    }
+    return unavailable(QStringLiteral("没有选定可查看的工况"));
 }
 
 QVariantMap SettingsService::simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const

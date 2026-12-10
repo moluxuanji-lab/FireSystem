@@ -133,6 +133,20 @@ QJsonObject findById(const QJsonArray &source, const QString &id)
     return {};
 }
 
+QJsonObject prepareTimeline(const QJsonObject &graph, const QJsonObject &scenario, QJsonArray &timeline)
+{
+    const auto inputs = graph["inputs"].toArray();
+    for (const auto &value : scenario["samples"].toArray()) {
+        const auto row = value.toObject();
+        const auto mapped = findById(inputs, row["input"].toString());
+        if (mapped.isEmpty() || mapped["physical"] != row["physical"])
+            return {{"error", QStringLiteral("输入映射已失效：%1 → %2").arg(row["input"].toString(), row["physical"].toString())},
+                    {"location", QStringLiteral("changes[%1]").arg(timeline.size())}};
+        timeline.append(QJsonObject{{"timeMs", row["timeMs"]}, {"physical", row["physical"]}, {"value", row["value"]}});
+    }
+    return {};
+}
+
 QJsonObject assertion(const QString &status, const QString &expected, const QString &actual, QJsonValue time = QJsonValue::Null)
 {
     return {{"status", status}, {"expected", expected}, {"actual", actual}, {"timeMs", time}};
@@ -205,17 +219,12 @@ QJsonObject evaluate(const QJsonObject &project, const QJsonObject &graph, const
     if (!caseShape(scenario)) return unavailable(QStringLiteral("工况格式无效"), QStringLiteral("case"));
     const auto checks = scenario["expectations"].toArray();
     if (checks.isEmpty()) return unavailable(QStringLiteral("请先编写至少一条独立预期"), QStringLiteral("expectations"));
-    const auto inputs = graph["inputs"].toArray(), outputs = graph["outputs"].toArray(), actions = graph["actions"].toArray();
+    const auto outputs = graph["outputs"].toArray(), actions = graph["actions"].toArray();
     const int end = scenario["endMs"].toInt();
     QJsonArray timeline;
-    for (const auto &value : scenario["samples"].toArray()) {
-        const auto row = value.toObject();
-        const auto mapped = findById(inputs, row["input"].toString());
-        if (mapped.isEmpty() || mapped["physical"] != row["physical"])
-            return unavailable(QStringLiteral("输入映射已失效：%1 → %2").arg(row["input"].toString(), row["physical"].toString()),
-                               QStringLiteral("changes[%1]").arg(timeline.size()));
-        timeline.append(QJsonObject{{"timeMs", row["timeMs"]}, {"physical", row["physical"]}, {"value", row["value"]}});
-    }
+    const auto invalidMapping = prepareTimeline(graph, scenario, timeline);
+    if (!invalidMapping.isEmpty())
+        return unavailable(invalidMapping["error"].toString(), invalidMapping["location"].toString());
     const auto observed = GraphPreview::replay(graph, timeline, end);
     const auto journal = observed["journal"].toObject();
     const auto records = journal["records"].toArray();
@@ -290,6 +299,29 @@ QJsonObject evaluate(const QJsonObject &project, const QJsonObject &graph, const
     report["first"] = firstFailure >= 0 ? firstFailure : firstUnknown;
     report["checks"] = outcomes;
     return report;
+}
+
+QJsonObject inspectScan(const QJsonObject &project, const QJsonObject &graph, const QJsonObject &scenario, int timeMs)
+{
+    const auto bind = [&](QJsonObject result) {
+        if(!result["ok"].toBool()&&!result.contains("status"))result["status"]="unavailable";
+        result["timeMs"] = timeMs;
+        result["caseName"] = scenario["name"];
+        result["caseId"] = scenario["id"];
+        result["projectId"] = project["projectId"];
+        result["projectSha256"] = digest(project);
+        result["graphSha256"] = digest(graph);
+        result["caseSha256"] = digest(scenario);
+        return result;
+    };
+    if (!caseShape(scenario)) return bind({{"ok", false}, {"error", QStringLiteral("工况格式无效")}, {"location", "case"}});
+    QJsonArray timeline;
+    auto invalidMapping = prepareTimeline(graph, scenario, timeline);
+    if (!invalidMapping.isEmpty()) {
+        invalidMapping["ok"] = false;
+        return bind(invalidMapping);
+    }
+    return bind(GraphPreview::inspectScan(graph, timeline, scenario["endMs"].toInt(), timeMs));
 }
 
 QJsonObject load(const QString &path, const QString &projectId)

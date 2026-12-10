@@ -144,3 +144,9 @@ target_link_libraries(tst_project_comparison PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_project_comparison COMMAND tst_project_comparison -o -,txt)
 add_test(NAME tst_project_comparison_gui COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_project_comparison_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/comparison_gui")
+
+add_executable(tst_scan_inspection tst_scan_inspection.cpp)
+target_link_libraries(tst_scan_inspection PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_scan_inspection COMMAND tst_scan_inspection -o -,txt)
+add_test(NAME tst_scan_inspection_gui COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_scan_inspection_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/scenarios_gui")
