@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]
-          sha=55a3494bec83c9f5c4d274bf1cd65c6f41fa08ee
+          sha=0cc4d253123bd121684891e8145611f559703f17
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
           printf 'Product source %s; workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
@@ -109,17 +109,22 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps'
-          $alias = [IO.Path]::GetFullPath($alias).Replace('\','/').TrimEnd('/')
+          $normalizePath = {
+            param([string] $value)
+            $trimmed = $value.Trim().Trim('"')
+            if (!$trimmed) { return '' }
+            return [IO.Path]::GetFullPath($trimmed).Replace('\','/').TrimEnd('/')
+          }
+          $alias = & $normalizePath (Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps')
           $entries = @($env:Path.Split(';', [StringSplitOptions]::RemoveEmptyEntries))
-          $clean = @($entries | Where-Object { $_.Trim().Trim('"').Replace('\','/').TrimEnd('/') -ne $alias })
+          $clean = @($entries | Where-Object { (& $normalizePath $_) -ne $alias })
           $env:Path = $clean -join ';'
-          $python = (Get-Command python.exe -CommandType Application).Source
+          $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
           $expected = Join-Path $env:pythonLocation 'python.exe'
-          if (![string]::Equals($python, $expected, [StringComparison]::OrdinalIgnoreCase)) {
+          if ((& $normalizePath $python) -ne (& $normalizePath $expected)) {
             throw "The Windows Qt action must use the setup-python executable: $expected (found $python)"
           }
-          $version = & $python -c 'import platform; print(platform.python_version())'
+          $version = & $expected -c 'import platform; print(platform.python_version())'
           if ($LASTEXITCODE -ne 0 -or $version -ne $env:WINDOWS_QT_PYTHON_VERSION) {
             throw "Expected CPython $env:WINDOWS_QT_PYTHON_VERSION, found $version"
           }
