@@ -64,7 +64,7 @@ public:
 
     Q_INVOKABLE QObject *createCleanHandoffService(const QString &side)
     {
-        if (evidenceDir().isEmpty() || (side!="author" && side!="reader")) return nullptr;
+        if (evidenceDir().isEmpty() || (side!="author" && side!="reader" && side!="copier" && side!="copyReader")) return nullptr;
         const QString storage = QDir(evidenceDir()).filePath("handoff-"+side);
         if (QFileInfo::exists(storage) || !QDir().mkpath(storage)) return nullptr;
         auto svc = std::make_unique<FireSystem::SettingsService>(storage, 1000, this);

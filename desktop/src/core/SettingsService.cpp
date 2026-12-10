@@ -830,6 +830,107 @@ void SettingsService::cancelProjectHandoff()
     m_handoffCheck.reset();
 }
 
+QVariantMap SettingsService::inspectProjectHandoffCopy(const QUrl &url)
+{
+    m_handoffCopyCheck.reset();
+    if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
+    const auto path = allowedLocalPath(url);
+    if (path.isEmpty() || !path.endsWith(".fshandoff", Qt::CaseInsensitive))
+        return handoffError(QStringLiteral("请选择本地 .fshandoff 源交接包"));
+    const auto bundle = ProjectHandoff::read(path);
+    if (!bundle.error.isEmpty()) return handoffError(bundle.error);
+
+    const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_handoffCopyCheck = HandoffCopyCheck{token, path, bundle.fileSha256};
+    auto result = handoffSummary(bundle.project, bundle.book);
+    result["ok"] = true;
+    result["token"] = token;
+    result["sourcePath"] = QDir::toNativeSeparators(path);
+    result["fileSha256"] = QString::fromLatin1(bundle.fileSha256.toHex());
+    return result;
+}
+
+QVariantMap SettingsService::inspectProjectHandoffCopyDestination(const QUrl &url) const
+{
+    if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
+    QString error;
+    const auto path = ProjectHandoff::newDestination(allowedLocalPath(url), &error);
+    if (path.isEmpty()) return handoffError(error);
+    return {{"ok", true}, {"url", QUrl::fromLocalFile(path)}, {"path", QDir::toNativeSeparators(path)}};
+}
+
+QString SettingsService::localProjectIdConflict(const QString &id) const
+{
+    if (id == activeOfflineProject().value("projectId").toString() || id == OfflineProject::defaults()["projectId"].toString())
+        return QStringLiteral("新标识与当前工程或本机默认工程冲突");
+    const auto draft = uiDraft("project").value("values").toList();
+    if (!draft.isEmpty() && draft.first().toString() == id)
+        return QStringLiteral("新标识已用于当前未保存的工程草稿");
+    const auto cases = uiDraft("scenarios").value("book").toMap();
+    if (cases.value("projectId").toString() == id)
+        return QStringLiteral("新标识已用于当前工况草稿");
+    const auto sidecar = QFileInfo(scenarioBookPath(QJsonObject{{"projectId", id}}));
+    if (sidecar.exists() || sidecar.isSymLink())
+        return QStringLiteral("本机已有这个标识的工况文件，未覆盖或合并");
+    // Input migration can preserve a project's identity in a different
+    // namespace. Read validated saved checkpoints; never write their records.
+    const auto dir = QDir(QDir(m_storageDir).filePath(QStringLiteral("input-migrations")));
+    const auto names = dir.entryList({"input-migration-*.fsmigration"}, QDir::Files | QDir::NoSymLinks, QDir::Name);
+    constexpr qsizetype inspectionLimit = 128;
+    if (names.size() > inspectionLimit)
+        return QStringLiteral("本机迁移记录过多，不能可靠排除标识冲突；请在新的本机工作空间另存");
+    for (const auto &name : names) {
+        if (!InputMigration::validToken(name.mid(16, 36))) continue;
+        const auto record = InputMigration::read(dir.filePath(name));
+        if (record.error.isEmpty() && (record.before["projectId"] == id || record.after["projectId"] == id))
+            return QStringLiteral("本机迁移记录已有这个工程标识");
+    }
+    return {};
+}
+
+QVariantMap SettingsService::saveProjectHandoffCopy(const QString &token, const QString &newId, const QString &newName, const QUrl &target)
+{
+    if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
+    if (!m_handoffCopyCheck || m_handoffCopyCheck->token != token)
+        return handoffError(QStringLiteral("请重新检查源交接包"));
+    const auto check = *m_handoffCopyCheck;
+    const auto changedMessage = QStringLiteral("检查后源交接包已变更或无法读取，请重新检查；未创建新文件");
+    const auto unchanged = [&](const ProjectHandoff::Bundle &bundle) {
+        return bundle.error.isEmpty() && bundle.fileSha256 == check.fileSha256;
+    };
+    const auto invalidate = [&]() -> QVariantMap {
+        m_handoffCopyCheck.reset();
+        return {{"ok", false}, {"sourceChanged", true}, {"error", changedMessage}};
+    };
+    const auto bundle = ProjectHandoff::read(check.path);
+    if (!unchanged(bundle)) return invalidate();
+    QString error;
+    const auto document = ProjectHandoff::copyDocument(bundle, newId, newName, &error);
+    if (!error.isEmpty()) return handoffError(error);
+    error = localProjectIdConflict(newId);
+    if (!error.isEmpty()) return handoffError(error);
+    const auto path = allowedLocalPath(target);
+    bool sourceChanged = false;
+    error = ProjectHandoff::writeNew(path, document, [&]() {
+        const auto conflict = localProjectIdConflict(newId);
+        if (!conflict.isEmpty()) return conflict;
+        sourceChanged = !unchanged(ProjectHandoff::read(check.path));
+        return sourceChanged ? changedMessage : QString();
+    });
+    if (sourceChanged) return invalidate();
+    if (!error.isEmpty()) return handoffError(error);
+
+    m_handoffCopyCheck.reset();
+    return {{"ok", true}, {"path", QDir::toNativeSeparators(path)}, {"projectId", newId},
+            {"projectName", document["project"].toObject()["name"].toString()},
+            {"scenarioCount", document["scenarios"].toObject()["cases"].toArray().size()}};
+}
+
+void SettingsService::cancelProjectHandoffCopy()
+{
+    m_handoffCopyCheck.reset();
+}
+
 QVariantMap SettingsService::runScenarioBook(const QVariantMap &document, const QString &caseId) const
 {
     if (!unlocked()) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
@@ -979,6 +1080,7 @@ void SettingsService::refreshAccessAndClearTransients()
 {
     m_handoffReview.reset();
     m_handoffCheck.reset();
+    m_handoffCopyCheck.reset();
     m_inputMigrationCheck.reset();
     m_scenarioRevision.clear();
     m_scenarioRevisionProjectSha.clear();

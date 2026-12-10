@@ -63,6 +63,12 @@ WorkbenchPage {
         interval:80
         onTriggered:page.reveal(page.inspected?previewLabel:incomingState)
     }
+    Timer {
+        id: locateCopy
+        interval: 90
+        property var copyAnchor: null
+        onTriggered: if (copyAnchor) page.reveal(copyAnchor)
+    }
     Component.onCompleted: sync()
     Component.onDestruction: if(service)service.cancelProjectHandoff()
     Connections {
@@ -98,6 +104,8 @@ WorkbenchPage {
         Flow {
             Layout.fillWidth:true; spacing:8
             WorkbenchButton { objectName:"handoffCheck"; primary:!page.inspected; text:page.t("选择并检查交接包"); onClicked:page.chooseSource() }
+            WorkbenchButton { objectName:"handoffGoToCopy"; text:page.t("另存为新工程")
+                onClicked:{locateCopy.copyAnchor=copyPane.headingAnchor; locateCopy.restart()} }
             WorkbenchButton { objectName:"handoffToggleDetails"; visible:!!page.inspected
                 text:page.t(page.detailsOpen?"收起文件详情":"文件详情"); onClicked:page.detailsOpen=!page.detailsOpen }
         }
@@ -144,5 +152,12 @@ WorkbenchPage {
             onClicked:{ outputDialog.currentFile=page.service.suggestedExportFileUrl(page.outgoing.projectId+".fshandoff");outputDialog.open() }
         }
         NoticeBanner { objectName:"handoffExportState"; Layout.fillWidth:true; visible:page.exportStatus!==""; kind:page.exportError?"warning":"info"; text:page.exportStatus }
+    }
+    ProjectHandoffCopyPane {
+        id: copyPane; Layout.fillWidth: true; service: page.service
+        onOutcome: function(reviewSource) {
+            locateCopy.copyAnchor = reviewSource ? copyPane.previewAnchor : copyPane.outcomeAnchor
+            locateCopy.restart()
+        }
     }
 }

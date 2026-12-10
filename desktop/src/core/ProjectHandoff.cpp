@@ -4,12 +4,21 @@
 #include "WorkflowPreview.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QSet>
+#include <QTemporaryFile>
+#include <algorithm>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace FireSystem::ProjectHandoff {
 namespace {
@@ -159,5 +168,115 @@ QString write(const QString &path, const QJsonObject &document)
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         return QStringLiteral("交接包保存失败，原文件未被覆盖");
     return {};
+}
+QJsonObject copyDocument(const Bundle &source, const QString &id, const QString &name, QString *error)
+{
+    error->clear();
+    if (!source.error.isEmpty() || source.project.isEmpty() || source.fileSha256.size() != 32) {
+        *error = QStringLiteral("请先检查完整的源交接包");
+        return {};
+    }
+    if (source.project["projectId"] == id) {
+        *error = QStringLiteral("新工程标识不能与源工程相同");
+        return {};
+    }
+    if (std::any_of(name.cbegin(), name.cend(), [](QChar c) {
+        return c.category() == QChar::Other_Control;
+    })) {
+        *error = QStringLiteral("工程名称不能包含换行或控制字符");
+        return {};
+    }
+    auto project = source.project;
+    project["projectId"] = id;
+    project["name"] = name.trimmed();
+    if (const auto reason = OfflineProject::error(project); !reason.isEmpty()) {
+        *error = reason;
+        return {};
+    }
+    // The cases have local case IDs, references to the unchanged workflow,
+    // and operator-defined expectations. Only their enclosing owner changes.
+    auto book = ScenarioBook::blank(id);
+    book["cases"] = source.book["cases"];
+    const auto document = encode(project, book);
+    const auto check = decode(QJsonDocument(document).toJson(QJsonDocument::Compact));
+    if (!check.error.isEmpty()) {
+        *error = check.error;
+        return {};
+    }
+    return document;
+}
+
+QString newDestination(const QString &path, QString *error)
+{
+    error->clear();
+    if (path.isEmpty() || path.contains(QChar::Null) || !QDir::isAbsolutePath(path) ||
+        QDir::cleanPath(path) != path || path.startsWith("//")) {
+        *error = QStringLiteral("请选择普通本地目录中的新 .fshandoff 文件");
+        return {};
+    }
+    const QFileInfo selected(path);
+    const auto fileName = selected.fileName();
+    if (fileName.size() <= 10 || !fileName.endsWith(".fshandoff", Qt::CaseInsensitive) ||
+        fileName.contains(':') || fileName.contains(QChar::Null)) {
+        *error = QStringLiteral("另存路径必须是新的 .fshandoff 文件名");
+        return {};
+    }
+    const QFileInfo folder(selected.absolutePath());
+    const auto canonical = folder.canonicalFilePath();
+    if (!folder.isNativePath() || !folder.isDir() || folder.isSymLink() || folder.isJunction() || canonical.isEmpty()) {
+        *error = QStringLiteral("目标目录不存在或是链接，请选择普通目录");
+        return {};
+    }
+    const auto target = QDir(canonical).filePath(fileName);
+    const QFileInfo targetInfo(target);
+    if (targetInfo.exists() || targetInfo.isSymLink() || targetInfo.isJunction()) {
+        *error = QStringLiteral("目标已存在，不能覆盖，请换一个新文件名");
+        return {};
+    }
+    return target;
+}
+
+QString writeNew(const QString &canonicalPath, const QJsonObject &document,
+                 const std::function<QString()> &beforePublish)
+{
+    QString reason;
+    const auto path = newDestination(canonicalPath, &reason);
+    if (path.isEmpty()) return reason;
+    if (path != canonicalPath) return QStringLiteral("目标目录已变化，请重新选择");
+    const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
+    const auto checked = decode(bytes);
+    if (!checked.error.isEmpty()) return checked.error;
+
+    QTemporaryFile staged(QFileInfo(path).absolutePath() + "/.firesystem-copy-XXXXXX");
+    if (!staged.open() || staged.write(bytes) != bytes.size() || !staged.flush())
+        return QStringLiteral("不能写入目标目录，未创建交接包");
+    const auto name = staged.fileName(); // materialize Linux unnamed temporary files before close
+    if (name.isEmpty()) return QStringLiteral("目标文件系统不能安全创建交接包");
+#ifndef Q_OS_WIN
+    if (::fsync(staged.handle()) != 0) return QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
+#endif
+    staged.close();
+    if (beforePublish) {
+        const auto denied = beforePublish();
+        if (!denied.isEmpty()) return denied;
+    }
+    const auto finalPath = newDestination(path, &reason);
+    if (finalPath.isEmpty()) return reason;
+    if (finalPath != path) return QStringLiteral("目标目录已变化，请重新选择");
+
+    // Publish fully written bytes in one no-clobber filesystem operation.
+    // Do not use QFile::rename's copy fallback or QSaveFile's replacement.
+#ifdef Q_OS_WIN
+    const auto src = QDir::toNativeSeparators(name), dst = QDir::toNativeSeparators(path);
+    const bool committed = MoveFileExW(reinterpret_cast<LPCWSTR>(src.utf16()),
+                                       reinterpret_cast<LPCWSTR>(dst.utf16()), MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    const bool committed = ::link(QFile::encodeName(name).constData(), QFile::encodeName(path).constData()) == 0;
+#endif
+    if (committed) return {};
+    const QFileInfo collision(path);
+    return collision.exists() || collision.isSymLink()
+        ? QStringLiteral("目标已存在，不能覆盖，请换一个新文件名")
+        : QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
 }
 } // namespace FireSystem::ProjectHandoff

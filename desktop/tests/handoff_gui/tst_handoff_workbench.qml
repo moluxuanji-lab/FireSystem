@@ -133,6 +133,90 @@ TestCase {
         compare(svc.activeProjectDigest,image);compare(svc.virtualBench.connected,false)
     }
 
+    function test_copy() {
+        const svc=SettingsTestFactory.createCleanHandoffService("copier")
+        verify(svc!==null)
+        const win=createTemporaryObject(main,test,{service:svc});login(win,"copier")
+        win.width=720;win.height=500
+        const loader=control(win.contentItem,"pageLoader")
+        svc.navigateTo("config")
+        const configuration=loader.item
+        control(configuration,"offlineProjectId").text="unapplied-draft"
+        control(configuration,"offlineProjectName").text="No accidental overwrite"
+        svc.navigateTo("project-handoff")
+        const page=loader.item
+        const original=svc.activeOfflineProject
+        const draft=svc.uiDraft("project")
+        verify(draft.dirty)
+        control(page,"handoffGoToCopy").clicked()
+        const copy=control(page,"handoffCopyPane")
+        const originalFile=SettingsTestFactory.evidenceFile("author.fshandoff")
+        const copied=SettingsTestFactory.evidenceFile("copy.fshandoff")
+        const emptyFile=SettingsTestFactory.evidenceFile("without-cases.fshandoff")
+        const source=SettingsTestFactory.readJsonFile(originalFile.toString())
+
+        verify(copy.checkCopySource(originalFile))
+        tryVerify(() => {
+            const line=control(copy,"handoffCopySourceSummary")
+            const y=line.mapToItem(win.contentItem,0,0).y
+            return y>=50&&y<win.height-line.height
+        })
+        compare(copy.source.scenarioCount,2)
+        compare(copy.source.fileSha256.length,64)
+        control(copy,"handoffCopyNewId").text="unapplied-draft"
+        control(copy,"handoffCopyNewName").text="副本风门"
+        verify(!copy.checkCopyTarget(originalFile))
+        verify(copy.checkCopyTarget(copied))
+        control(copy,"handoffCopyConfirm").clicked()
+        verify(copy.rejected)
+        verify(copy.status.includes("草稿"))
+        control(copy,"handoffCopyCancel").clicked()
+        verify(copy.source===null)
+        verify(copy.status.includes("已取消"))
+        verify(copy.checkCopySource(originalFile))
+        control(copy,"handoffCopyNewId").text="separate-airlock"
+        control(copy,"handoffCopyNewName").text="独立风门验收"
+        verify(copy.checkCopyTarget(copied))
+        control(copy,"handoffCopyConfirm").clicked()
+        verify(!copy.rejected,copy.status)
+        verify(copy.savedPath.endsWith("copy.fshandoff"))
+        compare(svc.activeOfflineProject.projectId,original.projectId)
+        compare(svc.uiDraft("project").values,draft.values)
+        compare(SettingsTestFactory.readJsonFile(originalFile.toString()),source)
+        compare(svc.virtualBench.connected,false)
+        const result=SettingsTestFactory.readJsonFile(copied.toString())
+        compare(result.project.projectId,"separate-airlock")
+        compare(result.project.name,"独立风门验收")
+        compare(result.scenarios.projectId,"separate-airlock")
+        compare(result.scenarios.cases,source.scenarios.cases)
+        verify(result.scenarios.reports===undefined)
+        verify(copy.checkCopySource(emptyFile));compare(copy.source.scenarioCount,0)
+        control(copy,"handoffCopyCancel").clicked()
+        svc.navigateTo("config")
+        compare(control(loader.item,"offlineProjectName").text,"No accidental overwrite")
+    }
+
+    function test_copy_reader() {
+        const svc=SettingsTestFactory.createCleanHandoffService("copyReader")
+        verify(svc!==null)
+        const win=createTemporaryObject(main,test,{service:svc});login(win,"copyReader")
+        const loader=control(win.contentItem,"pageLoader")
+        svc.navigateTo("project-handoff")
+        const page=loader.item
+        verify(page.checkFile(SettingsTestFactory.evidenceFile("copy.fshandoff")))
+        verify(page.inspected.canImport)
+        control(page,"handoffImport").clicked();verify(!page.inboundError,page.inboundStatus)
+        compare(svc.activeOfflineProject.projectId,"separate-airlock")
+        svc.navigateTo("scenario-book")
+        const scenarios=loader.item
+        compare(scenarios.list.length,2)
+        compare(scenarios.summary.pending,2)
+        control(scenarios,"scenarioRunAll").clicked()
+        compare(scenarios.summary.pass,1);compare(scenarios.summary.fail,1)
+        compare(scenarios.report.checks[0].timeMs,400)
+        compare(svc.virtualBench.connected,false)
+    }
+
     function test_reader() {
         const svc=SettingsTestFactory.createCleanHandoffService("reader")
         verify(svc!==null)
