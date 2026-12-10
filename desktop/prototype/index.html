@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; frame-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <title>FireSystem · 轨道消防上位机</title>
+  <link rel="stylesheet" href="workbench.css">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="receive.css">
+  <link rel="stylesheet" href="service.css">
+  <link rel="stylesheet" href="firmware.css">
+  <link rel="stylesheet" href="debug.css">
+  <link rel="stylesheet" href="handoff-copy.css">
+</head>
+<body>
+  <a class="skip" href="#content">跳到工作区</a>
+  <header id="topbar"></header>
+  <div class="shell"><aside id="sidebar" aria-label="工作台导航"></aside><main id="content" tabindex="-1"></main></div>
+  <input hidden type="file" id="license-request-file" accept=".json,application/json">
+  <input hidden type="file" id="recovery-request-file" accept=".json,application/json">
+  <input hidden type="file" id="firmware-local-file" accept=".bin,.hex">
+  <dialog id="dialog"><div id="dialog-body"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>请启用 JavaScript 以操作离线原型。</noscript>
+  <script src="icons.js"></script>
+  <script src="train.js"></script>
+  <script src="studio.js"></script>
+  <script src="accounts.js"></script>
+  <script src="offline-files.js"></script>
+  <script src="service.js"></script>
+  <script src="locale.js"></script>
+  <script src="io.js"></script>
+  <script src="model.js"></script>
+  <script src="topology.js"></script>
+  <script src="receive.js"></script>
+  <script src="operations.js"></script>
+  <script src="firmware-packages.js"></script>
+  <script src="firmware-sources.js"></script>
+  <script src="firmware.js"></script>
+  <script src="debug-console.js"></script>
+  <script src="debug-smp.js"></script>
+  <script src="debug-swd.js"></script>
+  <script src="debug-can.js"></script>
+  <script src="debug-layout.js"></script>
+  <script src="debug-workspace.js"></script>
+  <script src="handoff-copy.js"></script>
+  <script src="workbench.js"></script>
+</body>
+</html>
