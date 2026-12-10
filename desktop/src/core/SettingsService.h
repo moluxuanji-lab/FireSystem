@@ -159,6 +159,10 @@ public:
     Q_INVOKABLE QVariantMap inspectProjectHandoff(const QUrl &url);
     Q_INVOKABLE QVariantMap importProjectHandoff(const QString &token);
     Q_INVOKABLE void cancelProjectHandoff();
+    Q_INVOKABLE QVariantMap inspectProjectHandoffCopy(const QUrl &url);
+    Q_INVOKABLE QVariantMap inspectProjectHandoffCopyDestination(const QUrl &url) const;
+    Q_INVOKABLE QVariantMap saveProjectHandoffCopy(const QString &token, const QString &newId, const QString &newName, const QUrl &target);
+    Q_INVOKABLE void cancelProjectHandoffCopy();
     QVariantMap handoffReviewState() const;
     Q_INVOKABLE void chooseHandoffReviewFile(int side, const QUrl &url);
     Q_INVOKABLE void clearHandoffReviewFile(int side, bool cancelled = false);
@@ -259,6 +263,12 @@ private:
         QString activeSha256;
     };
     std::optional<HandoffCheck> m_handoffCheck;
+    struct HandoffCopyCheck {
+        QString token, path;
+        QByteArray fileSha256;
+    };
+    std::optional<HandoffCopyCheck> m_handoffCopyCheck;
+    QString localProjectIdConflict(const QString &id, bool includeHistory) const;
     HandoffReview m_handoffReview;
     bool m_priorAuditPending=false;
     QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);

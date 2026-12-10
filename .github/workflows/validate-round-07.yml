@@ -1,4 +1,4 @@
-name: Validate round 06 packages
+name: Validate round 07 packages
 
 on:
   push:
@@ -21,17 +21,17 @@ jobs:
     outputs:
       sha: ${{ steps.source.outputs.sha }}
     steps:
-      - name: Resolve exact sixth-round product source
+      - name: Resolve exact seventh-round product source
         id: source
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/ci/release-ifw-validation
-          sha=8a6fe135ba6fcaf8421ca279773cd7660c79cc3c
+          sha=dd1fd28ad198302947b307b3e72d901775660ec0
           test "$sha" != "$GITHUB_WORKFLOW_SHA"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          printf 'Building product round-06 at %s using workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
+          printf 'Building product round-07 at %s using workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
     name: Build Desktop (${{ matrix.name }})
     needs: select-source
@@ -207,9 +207,9 @@ jobs:
           python ../../release-workflow/.github/release/prepare-windows-quicktest.py . build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm all 25 desktop tests are registered
+      - name: Confirm all 27 desktop tests are registered
         run: >-
-          python -c "import json, subprocess, sys; tests = json.loads(subprocess.check_output(['ctest', '--test-dir', 'build', '-C', 'Release', '--show-only=json-v1']))['tests']; names = {test['name'] for test in tests}; print(len(tests), 'registered desktop tests'); sys.exit(0 if len(tests) == 25 and {'tst_scan_inspection', 'tst_scan_inspection_gui'} <= names else 1)"
+          python -c "import json, subprocess, sys; tests = json.loads(subprocess.check_output(['ctest', '--test-dir', 'build', '-C', 'Release', '--show-only=json-v1']))['tests']; names = {test['name'] for test in tests}; print(len(tests), 'registered desktop tests'); sys.exit(0 if len(tests) == 27 and {'tst_scan_inspection', 'tst_scan_inspection_gui', 'tst_project_copy', 'tst_project_copy_gui'} <= names else 1)"
 
       - name: Run desktop regression tests
         env:
