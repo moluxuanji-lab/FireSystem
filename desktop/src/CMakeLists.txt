@@ -107,6 +107,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/pages/VirtualWorkbenchPage.qml
         qml/pages/GraphDesignerPage.qml
         qml/pages/ScenarioBookPage.qml
+        qml/pages/ScenarioScanPane.qml
         qml/pages/ProjectHandoffPage.qml
         qml/pages/ProjectReviewPage.qml
         qml/pages/InputMigrationPage.qml

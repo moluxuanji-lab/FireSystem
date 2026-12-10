@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <array>
 #include <limits>
+#include <optional>
 
 namespace FireSystem::GraphPreview {
 namespace {
@@ -129,10 +130,61 @@ QJsonObject err(const QString &key,const QString &at={}) {
 QByteArray compileImage(const QJsonObject &graph){Graph g;return parse(graph,g).isEmpty()?image(g):QByteArray{};}
 QString error(const QJsonObject &graph) {Graph g;return parse(graph,g);}
 
-QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
+namespace {
+enum class InputQuality { Never, Fresh, Offline, Expired };
+const char *qualityName(InputQuality q)
+{
+    switch(q){
+    case InputQuality::Fresh: return "fresh";
+    case InputQuality::Offline: return "offline";
+    case InputQuality::Expired: return "expired";
+    default: return "never";
+    }
+}
+QJsonObject observedScan(const Graph &g, const fsd_device &device, int now, bool committed,
+                         const std::array<InputQuality,FSP_INPUTS> &quality, const QJsonArray &events)
+{
+    const auto &s = device.state;
+    QJsonArray inputs, conditions, flags, outputs;
+    for(int i=0;i<g.ins.size();++i){
+        const auto &sample=device.samples[i];
+        QJsonObject row{{"id",g.ins[i]},{"physical",g.inputPins[i]},{"valid",sample.valid},
+                        {"quality",qualityName(quality[i])},{"ttlMs",g.ttl[i]}};
+        row["sampledAtMs"]=quality[i]==InputQuality::Never ? QJsonValue::Null : QJsonValue(int(device.stamps[i]));
+        if(sample.valid)row["value"]=int(sample.value);
+        inputs.append(row);
+    }
+    // The engine deliberately erases speculative evaluations/holds on conflict.
+    // Those erased values are not observations of the rejected scan's DAG.
+    if(committed)for(int i=0;i<g.nodes.size();++i){
+        const auto value=s.values[i];
+        const auto &node=g.p.expr[i];
+        QJsonObject row{{"id",g.nodes[i]},{"state",value<0?"unknown":value?"true":"false"}};
+        if(node.op==FSP_HELD){
+            const auto &hold=s.hold[i];
+            QJsonObject h{{"source",g.nodes[node.a]},{"active",hold.active},{"requiredMs",int(node.argument)}};
+            if(hold.active){h["sinceMs"]=int(hold.since);h["elapsedMs"]=int(uint32_t(now)-hold.since);}
+            row["hold"]=h;
+        }
+        conditions.append(row);
+    }
+    for(int i=0;i<g.flags.size();++i)flags.append(QJsonObject{{"id",g.flags[i]},{"value",s.flags[i]}});
+    for(int i=0;i<g.outs.size();++i){
+        QJsonObject row{{"id",g.outs[i]},{"physical",g.outputPins[i]},{"on",s.outputs[i]}};
+        if(s.outputs[i]){row["openedAtMs"]=int(s.opened_ms[i]);row["durationMs"]=int(s.duration_ms[i]);}
+        outputs.append(row);
+    }
+    return {{"ok",true},{"status",committed?"observed":"rejected"},{"timeMs",now},{"scanMs",g.scanMs},
+            {"conditionsAvailable",committed},{"newActionsCommitted",committed},{"inputs",inputs},
+            {"conditions",conditions},{"flags",flags},{"outputs",outputs},{"events",events}};
+}
+
+QJsonObject executeReplay(const QJsonObject &draft,const QJsonArray &changes,int endMs,std::optional<int> inspectAt)
 {
     Graph g;const auto loc=parse(draft,g);if(!loc.isEmpty())return err(QStringLiteral("流程图无效"),loc);
     if(endMs<0||endMs%g.scanMs||endMs/g.scanMs>10000||changes.size()>160)return err(QStringLiteral("模拟输入无效"),"scan");
+    if(inspectAt&&(*inspectAt<0||*inspectAt>endMs||*inspectAt%g.scanMs))
+        return err(QStringLiteral("请选择范围内、与扫描周期对齐的整毫秒时刻"),"timeMs");
     struct Change {int at, input, value;bool valid;};QList<Change> timeline;int prev=-1;QSet<int> updated;
     for(const auto &v:changes){
         const auto c=v.toObject();int t=0,n=0;const int input=g.inputPins.indexOf(c["physical"].toString());
@@ -147,25 +199,43 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
     fsd_device device{};fsd_init(&device);const auto bytes=image(g);
     const auto installed=fsd_install(&device,reinterpret_cast<const uint8_t *>(bytes.constData()),bytes.size());
     if(installed!=FSD_OK)return err(installed==FSD_CAPABILITY?QStringLiteral("工程超出虚拟设备能力"):QStringLiteral("流程图无效"),"image");
-    const auto &s=device.state;QJsonArray records;int omitted=0;
+    const auto &s=device.state;QJsonArray records,tickEvents;int omitted=0;
+    std::array<InputQuality,FSP_INPUTS> quality{};
     auto log=[&](int t,const QString &lvl,const QString &src,const QString &event,const QJsonObject &fields) {
-        if(records.size()>=255){++omitted;return;}
-        records.append(QJsonObject{{"timeMs",t},{"level",lvl},{"source",src},{"event",event},{"fields",fields},
+        if(inspectAt){
+            // Only native events for the requested tick, not the report journal's
+            // display prefix, synthetic replay boundaries, or staged sample logs.
+            if(t!=*inspectAt||src=="simulation")return;
+        }else if(records.size()>=255){++omitted;return;}
+        auto &out=inspectAt?tickEvents:records;
+        out.append(QJsonObject{{"timeMs",t},{"level",lvl},{"source",src},{"event",event},{"fields",fields},
             {"detail",QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact))}});
     };
-    log(0,"info","simulation","REPLAY_STARTED",{{"scanMs",g.scanMs},{"endMs",endMs}});
+    if(!inspectAt)log(0,"info","simulation","REPLAY_STARTED",{{"scanMs",g.scanMs},{"endMs",endMs}});
     int at=0;
-    for(int now=0;now<=endMs;now+=g.scanMs){
+    const int until=inspectAt.value_or(endMs);
+    for(int now=0;now<=until;now+=g.scanMs){
         while(at<timeline.size()&&timeline[at].at==now){
             const auto c=timeline[at++];
             if(fsd_sample(&device,c.input,c.valid,c.value)!=FSD_OK)return err(QStringLiteral("模拟输入无效"),"sample");
-            QJsonObject fields{{"input",g.ins[c.input]},{"physical",g.inputPins[c.input]},{"valid",c.valid}};
-            if(c.valid)fields["value"]=c.value;
-            log(now,"info","simulation","INPUT_SAMPLED",fields);
+            if(inspectAt)quality[c.input]=c.valid?InputQuality::Fresh:InputQuality::Offline;
+            else{
+                QJsonObject fields{{"input",g.ins[c.input]},{"physical",g.inputPins[c.input]},{"valid",c.valid}};
+                if(c.valid)fields["value"]=c.value;
+                log(now,"info","simulation","INPUT_SAMPLED",fields);
+            }
         }
         fsp_events e{};uint32_t stale=0;const auto rc=fsd_advance(&device,uint32_t(now),&e,&stale);
-        for(int i=0;i<g.ins.size();++i)if(stale&(UINT32_C(1)<<i))
-            log(now,"warning","simulation","INPUT_STALE",{{"input",g.ins[i]},{"physical",g.inputPins[i]}});
+        for(int i=0;i<g.ins.size();++i)if(stale&(UINT32_C(1)<<i)){
+            if(inspectAt)quality[i]=InputQuality::Expired;
+            else log(now,"warning","simulation","INPUT_STALE",{{"input",g.ins[i]},{"physical",g.inputPins[i]}});
+        }
+        if(inspectAt&&now!=until){
+            if(rc==FSD_OK)continue;
+            auto fail=err(QStringLiteral("回放此前已停止，所选拍没有执行"),"t="+QString::number(now));
+            fail["status"]="unavailable";fail["stopMs"]=now;fail["timeMs"]=until;
+            return fail;
+        }
         for(unsigned j=0;j<e.count;++j){
             const auto hit=e.data[j];const int k=hit.index;
             if(hit.expired){log(now,"info","workflow","PULSE_FINISHED",{{"output",g.outs[k]},{"physical",g.outputPins[k]}});continue;}
@@ -185,6 +255,16 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
             }else{
                 fields["flag"]=g.flags[a.target];fields["value"]=a.op==FSP_FLAG_SET;log(now,"info","workflow","FLAG_CHANGED",fields);
             }
+        }
+        if(inspectAt){
+            if(rc==FSD_OK)return observedScan(g,device,now,true,quality,tickEvents);
+            // FSD_GRAPH is also used for other failures. A committed clock at
+            // this tick is the public indication of the preserved conflict path.
+            if(rc==FSD_GRAPH&&s.initialized&&s.last_ms==uint32_t(now))
+                return observedScan(g,device,now,false,quality,tickEvents);
+            auto fail=err(QStringLiteral("所选拍未能执行"),"t="+QString::number(now));
+            fail["status"]="unavailable";fail["stopMs"]=now;fail["timeMs"]=until;
+            return fail;
         }
         if(rc!=FSD_OK){
             const bool conflict=true;auto fail=err(QStringLiteral("模拟流程冲突"),"t="+QString::number(now));
@@ -208,5 +288,16 @@ QJsonObject replay(const QJsonObject &draft,const QJsonArray &changes,int endMs)
         {"fields",QJsonObject{{"deviceConnected",false},{"omittedRecords",omitted}}},{"detail","Virtual execution complete; deviceConnected=false."}});
     return {{"ok",true},{"journal",QJsonObject{{"format","firesystem.simulation-journal"},{"version",1},{"simulated",true},{"omittedRecords",omitted},{"records",records}}},
             {"outputs",output},{"flags",flags},{"nodes",nodes}};
+}
+} // namespace
+
+QJsonObject replay(const QJsonObject &graph,const QJsonArray &changes,int endMs)
+{
+    return executeReplay(graph,changes,endMs,std::nullopt);
+}
+
+QJsonObject inspectScan(const QJsonObject &graph,const QJsonArray &changes,int endMs,int timeMs)
+{
+    return executeReplay(graph,changes,endMs,timeMs);
 }
 } // namespace FireSystem::GraphPreview

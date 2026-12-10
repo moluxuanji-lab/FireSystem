@@ -171,6 +171,7 @@ public:
     Q_INVOKABLE QVariantList inputMigrationHistory() const;
     Q_INVOKABLE QVariantMap reopenInputMigration(const QString &token, bool before);
     Q_INVOKABLE QVariantMap runScenarioBook(const QVariantMap &document, const QString &caseId) const;
+    Q_INVOKABLE QVariantMap inspectScenarioScan(const QVariantMap &document, const QString &caseId, const QString &timeText) const;
     Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
     Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;

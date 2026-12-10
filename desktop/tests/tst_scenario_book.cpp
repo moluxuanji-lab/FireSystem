@@ -97,6 +97,28 @@ private slots:
         QCOMPARE(ok["graphSha256"], bad["graphSha256"]);
     }
 
+    void inspectionDoesNotGradeOrRebind()
+    {
+        const auto g=graph();
+        const auto p=project();
+        const auto c=scenario({sample(200,"bypass","DI4",1),sample(400,"limit","DI2",1)},
+                              {expectsEvent("occurs","ready","READY",400,400),endOutput(false)});
+        auto before=ScenarioBook::evaluate(p,g,c);before.remove("utc");
+        const auto actual=ScenarioBook::inspectScan(p,g,c,400);
+        QVERIFY(actual["ok"].toBool());QCOMPARE(actual["caseSha256"],before["caseSha256"]);
+        QCOMPARE(actual["projectSha256"],before["projectSha256"]);
+        QCOMPARE(actual["graphSha256"],before["graphSha256"]);
+        QCOMPARE(actual["events"].toArray().size(),2);
+        QVERIFY(!actual.contains("checks"));
+        auto after=ScenarioBook::evaluate(p,g,c);after.remove("utc");
+        QCOMPARE(after,before);
+        const auto invalid=ScenarioBook::inspectScan(p,g,scenario({sample(0,"limit","DI1",1)},{}),0);
+        QVERIFY(!invalid["ok"].toBool());QCOMPARE(invalid["location"].toString(),"changes[0]");
+        QVERIFY(!invalid.contains("conditions"));
+        const auto noExpect=ScenarioBook::inspectScan(p,g,scenario({},{}),0);
+        QVERIFY(noExpect["ok"].toBool()); // diagnostics is not grading
+    }
+
     void unknownIsNeverGreen()
     {
         const auto g = graph();

@@ -13,6 +13,7 @@ QString digest(const QJsonObject &object);
 QJsonObject blank(const QString &projectId);
 QString validate(const QJsonObject &document, const QString &projectId);
 QJsonObject evaluate(const QJsonObject &project, const QJsonObject &graph, const QJsonObject &scenario);
+QJsonObject inspectScan(const QJsonObject &project, const QJsonObject &graph, const QJsonObject &scenario, int timeMs);
 QJsonObject load(const QString &path, const QString &projectId);
 QString save(const QString &path, const QJsonObject &document, const QString &projectId);
 }
