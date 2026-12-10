@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HandoffReview.h"
 #include "AccountManager.h"
 #include "RegisteredTools.h"
 #include "I18nCatalog.h"
@@ -34,6 +35,7 @@ class SettingsService : public QObject
     Q_PROPERTY(QVariantMap virtualBench READ virtualBench NOTIFY virtualBenchChanged)
     Q_PROPERTY(QString activeProjectDigest READ activeProjectDigest NOTIFY offlineProjectChanged)
     Q_PROPERTY(QString activeInputMigrationVersion READ activeInputMigrationVersion NOTIFY offlineProjectChanged)
+    Q_PROPERTY(QVariantMap handoffReviewState READ handoffReviewState NOTIFY handoffReviewChanged)
     Q_PROPERTY(bool exactInputMigrationVersion READ exactInputMigrationVersion NOTIFY offlineProjectChanged)
     Q_PROPERTY(int draftEpoch READ draftEpoch NOTIFY offlineProjectChanged)
     Q_PROPERTY(QVariantMap activeOfflineProject READ activeOfflineProject NOTIFY offlineProjectChanged)
@@ -157,6 +159,10 @@ public:
     Q_INVOKABLE QVariantMap inspectProjectHandoff(const QUrl &url);
     Q_INVOKABLE QVariantMap importProjectHandoff(const QString &token);
     Q_INVOKABLE void cancelProjectHandoff();
+    QVariantMap handoffReviewState() const;
+    Q_INVOKABLE void chooseHandoffReviewFile(int side, const QUrl &url);
+    Q_INVOKABLE void clearHandoffReviewFile(int side, bool cancelled = false);
+    Q_INVOKABLE void compareHandoffReviewFiles();
     QString activeInputMigrationVersion() const;
     bool exactInputMigrationVersion() const;
     Q_INVOKABLE QVariantMap previewInputMigration(const QString &input, const QString &nextId, const QString &nextPhysical);
@@ -227,6 +233,7 @@ signals:
     void stateChanged();
     void virtualBenchChanged();
     void offlineProjectChanged();
+    void handoffReviewChanged();
     void uiDraftChanged();
     void toastRequested(const QString &message, const QString &kind);
 
@@ -251,6 +258,7 @@ private:
         QString activeSha256;
     };
     std::optional<HandoffCheck> m_handoffCheck;
+    HandoffReview m_handoffReview;
     bool m_priorAuditPending=false;
     QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);
     struct PendingSettingsImport {

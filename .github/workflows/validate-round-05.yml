@@ -1,0 +1,383 @@
+name: Validate round 05 packages
+
+on:
+  push:
+    branches: [ci/release-ifw-validation]
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.10.3'
+  QTIFW_VERSION: '4.8.1'
+  ZEPHYR_VERSION: 'v4.5.0'
+  ZEPHYR_SDK_VERSION: '1.0.1'
+  FIRMWARE_BOARD: 'kzb_f407'
+
+jobs:
+  select-source:
+    name: Pin product source and workflow
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Resolve exact fifth-round product source
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/ci/release-ifw-validation
+          sha=bff2ba40981e146b451ac4099f6f06939291984e
+          test "$sha" != "$GITHUB_WORKFLOW_SHA"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf 'Building product round-05 at %s using workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
+  build-desktop:
+    name: Build Desktop (${{ matrix.name }})
+    needs: select-source
+    runs-on: ${{ matrix.os }}
+    env:
+      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+      WINDOWS_QT_PYTHON_VERSION: '3.14.10'
+    defaults:
+      run:
+        working-directory: source/desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+          - name: linux-x64
+            os: ubuntu-latest
+          - name: macos-arm64
+            os: macos-15
+
+    steps:
+      - name: Checkout pinned product source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-source.outputs.sha }}
+          path: source
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout trusted workflow scripts separately
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-workflow
+          persist-credentials: false
+
+      - name: Verify checked-out source and workflow SHA
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$BUILD_SOURCE_SHA"
+          test "$(git -C ../../release-workflow rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+          git submodule status --recursive
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build \
+            patchelf \
+            libgl1-mesa-dev \
+            libx11-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-0 \
+            libxcb-cursor0 \
+            libvulkan-dev
+
+      - name: Ensure macOS Ninja is available
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if ! command -v ninja >/dev/null 2>&1; then brew install ninja; fi
+          ninja --version
+
+      - name: Setup Visual Studio x64 environment
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ../../release-workflow/.github/release/setup-msvc.ps1
+
+      - name: Setup release Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ runner.os == 'Windows' && env.WINDOWS_QT_PYTHON_VERSION || '3.12' }}
+
+      - name: Select the real Windows Python for Qt installation
+        if: runner.os == 'Windows'
+        id: qt-python-path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $normalizePath = {
+            param([string] $value)
+            $trimmed = $value.Trim().Trim('"')
+            if (!$trimmed) { return '' }
+            return [IO.Path]::GetFullPath($trimmed).Replace('\','/').TrimEnd('/')
+          }
+          $alias = & $normalizePath (Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps')
+          $entries = @($env:Path.Split(';', [StringSplitOptions]::RemoveEmptyEntries))
+          $clean = @($entries | Where-Object { (& $normalizePath $_) -ne $alias })
+          $env:Path = $clean -join ';'
+          $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+          $expected = Join-Path $env:pythonLocation 'python.exe'
+          if ((& $normalizePath $python) -ne (& $normalizePath $expected)) {
+            throw "The Windows Qt action must use the setup-python executable: $expected (found $python)"
+          }
+          $version = & $expected -c 'import platform; print(platform.python_version())'
+          if ($LASTEXITCODE -ne 0 -or $version -ne $env:WINDOWS_QT_PYTHON_VERSION) {
+            throw "Expected CPython $env:WINDOWS_QT_PYTHON_VERSION, found $version"
+          }
+          Write-Output "Qt installer will use CPython $version at $python"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("path=" + $env:Path) -Encoding utf8
+
+      - name: Install Qt ${{ env.QT_VERSION }} (Windows)
+        if: runner.os == 'Windows'
+        # v4 at the verified revision: its nested setup-python would otherwise select newer Python.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        env:
+          PATH: ${{ steps.qt-python-path.outputs.path }}
+          PIP_ONLY_BINARY: ':all:'
+        with:
+          setup-python: 'false'
+          aqtversion: '==3.3.0'
+          version: ${{ env.QT_VERSION }}
+          modules: 'qt5compat qtshadertools'
+          cache: true
+
+      - name: Install Qt ${{ env.QT_VERSION }} (Linux and macOS)
+        if: runner.os != 'Windows'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: 'qt5compat qtshadertools'
+          cache: true
+
+      - name: Cache Qt Installer Framework ${{ env.QTIFW_VERSION }}
+        id: cache-qtifw
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/QtIFW-${{ env.QTIFW_VERSION }}
+          key: qtifw-${{ runner.os }}-${{ runner.arch }}-${{ env.QTIFW_VERSION }}-${{ hashFiles('release-workflow/.github/release/qtifw-assets.tsv') }}-v2
+
+      - name: Install and verify Qt Installer Framework ${{ env.QTIFW_VERSION }}
+        shell: bash
+        run: |
+          bash ../../release-workflow/.github/release/install-qtifw.sh "$RUNNER_OS" "$RUNNER_TEMP/QtIFW-$QTIFW_VERSION"
+
+      - name: Configure CMake (Release)
+        shell: bash
+        run: |
+          IFW_ROOT="${RUNNER_TEMP}/QtIFW-${QTIFW_VERSION}"
+          if command -v cygpath >/dev/null 2>&1; then
+            IFW_ROOT=$(cygpath -m "$IFW_ROOT")
+          fi
+          echo "Using CPACK_IFW_ROOT=$IFW_ROOT"
+          release_hook="$GITHUB_WORKSPACE/release-workflow/.github/release/configure-release-build.cmake"
+          if command -v cygpath >/dev/null 2>&1; then
+            release_hook=$(cygpath -m "$release_hook")
+          fi
+          cmake -S . -B build \
+            -DCMAKE_PROJECT_FireSystem_INCLUDE="$release_hook" \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DCPACK_IFW_ROOT="$IFW_ROOT"
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Prepare Windows QtTest report, font and evidence environment
+        if: runner.os == 'Windows'
+        id: windows-quicktest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fonts = Join-Path $env:WINDIR 'Fonts'
+          $segoe = Join-Path $fonts 'segoeui.ttf'
+          if (!(Test-Path -LiteralPath $segoe -PathType Leaf)) {
+            throw "The Windows test runner lacks Segoe UI: $segoe"
+          }
+          $qtFontDir = $fonts.Replace('\', '/')
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("font_dir=" + $qtFontDir) -Encoding utf8
+          python ../../release-workflow/.github/release/prepare-windows-quicktest.py . build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Confirm all 23 desktop tests are registered
+        run: >-
+          python -c "import json, subprocess, sys; tests = json.loads(subprocess.check_output(['ctest', '--test-dir', 'build', '-C', 'Release', '--show-only=json-v1']))['tests']; names = {test['name'] for test in tests}; print(len(tests), 'registered desktop tests'); sys.exit(0 if len(tests) == 23 and {'tst_project_comparison', 'tst_project_comparison_gui'} <= names else 1)"
+
+      - name: Run desktop regression tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QT_QPA_FONTDIR: ${{ steps.windows-quicktest.outputs.font_dir }}
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Package with CPack (Portable + IFW Installer)
+        shell: bash
+        run: |
+          portable=ZIP
+          if [[ "$RUNNER_OS" == Linux ]]; then portable=TGZ; fi
+          export QT_QPA_PLATFORM=minimal
+          cpack --config build/CPackConfig.cmake -G "$portable" -V
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export FIRE_IFW_BINARYCREATOR="$RUNNER_TEMP/QtIFW-$QTIFW_VERSION/bin/binarycreator"
+            export FIRE_IFW_MAC_LOG="$RUNNER_TEMP/FireSystem-macos-ifw.log"
+            status=0
+            cpack --config build/CPackConfig.cmake -G IFW -V \
+              -D "CPACK_IFW_BINARYCREATOR_EXECUTABLE=$GITHUB_WORKSPACE/release-workflow/.github/release/macos-ifw-dmg.sh" || status=$?
+            if [[ -f "$FIRE_IFW_MAC_LOG" ]]; then cat -- "$FIRE_IFW_MAC_LOG"; fi
+            if (( status != 0 )); then
+              ls -la -- packages packages/_CPack_Packages/Darwin/IFW || true
+              exit "$status"
+            fi
+          else
+            cpack --config build/CPackConfig.cmake -G IFW -V
+          fi
+
+      - name: Verify desktop artifacts and record source provenance
+        env:
+          BUILD_PLATFORM: ${{ matrix.name }}
+        shell: bash
+        run: |
+          args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            wrapper="$(bash ../../release-workflow/.github/release/macos-wrapper-arch.sh packages)"
+            args+=(--mac-wrapper-arch "$wrapper")
+          fi
+          python ../../release-workflow/.github/release/collect-artifacts.py packages "$BUILD_PLATFORM" "${args[@]}"
+
+      - name: Upload ${{ matrix.name }} packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: FireSystem-${{ matrix.name }}-${{ needs.select-source.outputs.sha }}
+          path: |
+            source/desktop/packages/FireSystem-*
+            source/desktop/packages/provenance-*.json
+          if-no-files-found: error
+
+  build-firmware:
+    name: Build Firmware (kzb_f407)
+    needs: select-source
+    runs-on: ubuntu-latest
+    env:
+      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+
+    steps:
+      - name: Checkout pinned product source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-source.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - name: Checkout trusted workflow scripts separately
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-workflow
+          persist-credentials: false
+      - name: Verify checked-out source and workflow SHA
+        shell: bash
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$BUILD_SOURCE_SHA"
+          test "$(git -C release-workflow rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+
+      - name: Install Zephyr host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            gperf \
+            ccache \
+            device-tree-compiler \
+            python3-venv \
+            wget \
+            xz-utils
+
+      - name: Cache Zephyr workspace (${{ env.ZEPHYR_VERSION }})
+        id: cache-zephyr-ws
+        uses: actions/cache@v6
+        with:
+          path: /tmp/zephyr-ws
+          key: zephyr-ws-${{ env.ZEPHYR_VERSION }}-stm32-v1
+
+      - name: Cache Zephyr SDK (${{ env.ZEPHYR_SDK_VERSION }})
+        id: cache-zephyr-sdk
+        uses: actions/cache@v6
+        with:
+          path: /tmp/zephyr-sdk
+          key: zephyr-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-v1
+
+      - name: Setup Python venv and West
+        run: |
+          python3 -m venv /tmp/zephyr-venv
+          echo "/tmp/zephyr-venv/bin" >> "$GITHUB_PATH"
+          /tmp/zephyr-venv/bin/pip install --upgrade pip west
+
+      - name: Initialize Zephyr ${{ env.ZEPHYR_VERSION }} workspace
+        if: steps.cache-zephyr-ws.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/zephyr-ws
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr "${{ env.ZEPHYR_VERSION }}" /tmp/zephyr-ws
+          cd /tmp/zephyr-ws
+          west update --narrow --fetch-opt=--depth=1 hal_stm32 cmsis_6 cmsis picolibc
+
+      - name: Install Zephyr Python requirements
+        run: |
+          pip install -r /tmp/zephyr-ws/zephyr/scripts/requirements-base.txt
+
+      - name: Install Zephyr SDK ${{ env.ZEPHYR_SDK_VERSION }} (arm-zephyr-eabi)
+        if: steps.cache-zephyr-sdk.outputs.cache-hit != 'true'
+        run: |
+          cd /tmp/zephyr-ws
+          west sdk install \
+            --version "${{ env.ZEPHYR_SDK_VERSION }}" \
+            -d /tmp/zephyr-sdk \
+            -t arm-zephyr-eabi \
+            --no-hosttools \
+            --personal-access-token "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Build firmware app and boot
+        env:
+          ZEPHYR_BASE: /tmp/zephyr-ws/zephyr
+          ZEPHYR_TOOLCHAIN_VARIANT: zephyr
+          ZEPHYR_SDK_INSTALL_DIR: /tmp/zephyr-sdk
+        run: |
+          cd /tmp/zephyr-ws
+          west build -p always -b "${{ env.FIRMWARE_BOARD }}" -d /tmp/build-app \
+            "${{ github.workspace }}/source/firmware/app" -- \
+            -DBOARD_ROOT="${{ github.workspace }}/source/firmware"
+
+          west build -p always -b "${{ env.FIRMWARE_BOARD }}" -d /tmp/build-boot \
+            "${{ github.workspace }}/source/firmware/boot" -- \
+            -DBOARD_ROOT="${{ github.workspace }}/source/firmware"
+
+      - name: Collect firmware artifacts
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            PKG_VER="${GITHUB_REF_NAME#v}"
+          else
+            PKG_VER=$(grep -oP 'project\(FireSystem\s+VERSION\s+\K[0-9.]+' source/desktop/CMakeLists.txt || echo "0.1.0")
+          fi
+          mkdir -p firmware-dist
+          cp /tmp/build-app/zephyr/zephyr.bin  "firmware-dist/FireSystem-${PKG_VER}-firmware-app-${{ env.FIRMWARE_BOARD }}.bin"
+          cp /tmp/build-app/zephyr/zephyr.hex  "firmware-dist/FireSystem-${PKG_VER}-firmware-app-${{ env.FIRMWARE_BOARD }}.hex"
+          cp /tmp/build-boot/zephyr/zephyr.bin "firmware-dist/FireSystem-${PKG_VER}-firmware-boot-${{ env.FIRMWARE_BOARD }}.bin"
+          cp /tmp/build-boot/zephyr/zephyr.hex "firmware-dist/FireSystem-${PKG_VER}-firmware-boot-${{ env.FIRMWARE_BOARD }}.hex"
+          ls -lh firmware-dist/
+
+      - name: Verify firmware artifacts and record source provenance
+        run: python3 release-workflow/.github/release/collect-artifacts.py firmware-dist "$FIRMWARE_BOARD"
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: FireSystem-firmware-${{ env.FIRMWARE_BOARD }}-${{ needs.select-source.outputs.sha }}
+          path: firmware-dist/*
+          if-no-files-found: error

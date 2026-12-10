@@ -4,6 +4,7 @@
 #include <QQmlContext>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -102,6 +103,22 @@ public:
         if (out.write(bytes) != bytes.size()) return {};
         out.close();
         return url.toString();
+    }
+
+    Q_INVOKABLE bool replaceReviewFixture(const QString &fixtureName)
+    {
+        // The test may replace only its disposable copy, never either original.
+        if (!fixtureName.isEmpty() && fixtureName!="left.fshandoff" && fixtureName!="right.fshandoff") return false;
+        const auto target=evidenceFile("replacement-copy.fshandoff").toLocalFile();
+        if (target.isEmpty()) return false;
+        QByteArray data("{cut-off");
+        if (!fixtureName.isEmpty()) {
+            QFile source(evidenceFile(fixtureName).toLocalFile());
+            if (!source.open(QIODevice::ReadOnly)) return false;
+            data=source.readAll();
+        }
+        QSaveFile file(target);
+        return file.open(QIODevice::WriteOnly)&&file.write(data)==data.size()&&file.commit();
     }
 
     Q_INVOKABLE QVariantMap readJsonFile(const QString &urlOrPath)

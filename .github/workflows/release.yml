@@ -1,10 +1,16 @@
-name: Windows strict UTF-8 and warning verification (artifacts only)
+name: Release
 
-# Temporary, mirror-excluded validation only. Never publish from this workflow.
 on:
   push:
-    branches:
-      - 'ci/release-ifw-validation'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Committed product source to rebuild (manual runs produce artifacts only)
+        type: choice
+        default: current
+        options: [current, round-01, round-02, round-03, round-04]
 
 permissions:
   contents: read
@@ -18,20 +24,32 @@ env:
 
 jobs:
   select-source:
-    name: Pin audited warning candidate and workflow
+    name: Pin product source and workflow
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.source.outputs.sha }}
     steps:
-      - name: Select exact candidate
+      - name: Resolve allowed product source
         id: source
+        env:
+          INPUT_SOURCE: ${{ inputs.source }}
         shell: bash
         run: |
-          set -euo pipefail
-          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]
-          sha=4f1b4cbd56c58430a208f5a32ea2bc9de1dd0715
-          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
-          printf 'Product source %s; workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
+          requested=current
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            requested="${INPUT_SOURCE:-current}"
+          fi
+          case "$requested" in
+            current) sha="$GITHUB_SHA" ;;
+            round-01) sha=700629c19beaba69f88fe476540009dccc043bc0 ;;
+            round-02) sha=2e834dd609335641bedb050acc832a1d8c3f8ddb ;;
+            round-03) sha=6376a8403d2b45e88773f1deb969e357fb313f64 ;;
+            round-04) sha=ce6bc7be086656e20d9b778ef4b83ae0ea69cf7b ;;
+            *) echo "Unsupported historical source" >&2; exit 1 ;;
+          esac
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf 'Building product %s at %s using workflow %s\n' "$requested" "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
     name: Build Desktop (${{ matrix.name }})
     needs: select-source
@@ -48,6 +66,10 @@ jobs:
         include:
           - name: windows-x64
             os: windows-latest
+          - name: linux-x64
+            os: ubuntu-latest
+          - name: macos-arm64
+            os: macos-15
 
     steps:
       - name: Checkout pinned product source
@@ -252,3 +274,172 @@ jobs:
             source/desktop/packages/FireSystem-*
             source/desktop/packages/provenance-*.json
           if-no-files-found: error
+
+  build-firmware:
+    name: Build Firmware (kzb_f407)
+    needs: select-source
+    runs-on: ubuntu-latest
+    env:
+      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+
+    steps:
+      - name: Checkout pinned product source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-source.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - name: Checkout trusted workflow scripts separately
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-workflow
+          persist-credentials: false
+      - name: Verify checked-out source and workflow SHA
+        shell: bash
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$BUILD_SOURCE_SHA"
+          test "$(git -C release-workflow rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+
+      - name: Install Zephyr host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            gperf \
+            ccache \
+            device-tree-compiler \
+            python3-venv \
+            wget \
+            xz-utils
+
+      - name: Cache Zephyr workspace (${{ env.ZEPHYR_VERSION }})
+        id: cache-zephyr-ws
+        uses: actions/cache@v6
+        with:
+          path: /tmp/zephyr-ws
+          key: zephyr-ws-${{ env.ZEPHYR_VERSION }}-stm32-v1
+
+      - name: Cache Zephyr SDK (${{ env.ZEPHYR_SDK_VERSION }})
+        id: cache-zephyr-sdk
+        uses: actions/cache@v6
+        with:
+          path: /tmp/zephyr-sdk
+          key: zephyr-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-v1
+
+      - name: Setup Python venv and West
+        run: |
+          python3 -m venv /tmp/zephyr-venv
+          echo "/tmp/zephyr-venv/bin" >> "$GITHUB_PATH"
+          /tmp/zephyr-venv/bin/pip install --upgrade pip west
+
+      - name: Initialize Zephyr ${{ env.ZEPHYR_VERSION }} workspace
+        if: steps.cache-zephyr-ws.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/zephyr-ws
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr "${{ env.ZEPHYR_VERSION }}" /tmp/zephyr-ws
+          cd /tmp/zephyr-ws
+          west update --narrow --fetch-opt=--depth=1 hal_stm32 cmsis_6 cmsis picolibc
+
+      - name: Install Zephyr Python requirements
+        run: |
+          pip install -r /tmp/zephyr-ws/zephyr/scripts/requirements-base.txt
+
+      - name: Install Zephyr SDK ${{ env.ZEPHYR_SDK_VERSION }} (arm-zephyr-eabi)
+        if: steps.cache-zephyr-sdk.outputs.cache-hit != 'true'
+        run: |
+          cd /tmp/zephyr-ws
+          west sdk install \
+            --version "${{ env.ZEPHYR_SDK_VERSION }}" \
+            -d /tmp/zephyr-sdk \
+            -t arm-zephyr-eabi \
+            --no-hosttools \
+            --personal-access-token "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Build firmware app and boot
+        env:
+          ZEPHYR_BASE: /tmp/zephyr-ws/zephyr
+          ZEPHYR_TOOLCHAIN_VARIANT: zephyr
+          ZEPHYR_SDK_INSTALL_DIR: /tmp/zephyr-sdk
+        run: |
+          cd /tmp/zephyr-ws
+          west build -p always -b "${{ env.FIRMWARE_BOARD }}" -d /tmp/build-app \
+            "${{ github.workspace }}/source/firmware/app" -- \
+            -DBOARD_ROOT="${{ github.workspace }}/source/firmware"
+
+          west build -p always -b "${{ env.FIRMWARE_BOARD }}" -d /tmp/build-boot \
+            "${{ github.workspace }}/source/firmware/boot" -- \
+            -DBOARD_ROOT="${{ github.workspace }}/source/firmware"
+
+      - name: Collect firmware artifacts
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            PKG_VER="${GITHUB_REF_NAME#v}"
+          else
+            PKG_VER=$(grep -oP 'project\(FireSystem\s+VERSION\s+\K[0-9.]+' source/desktop/CMakeLists.txt || echo "0.1.0")
+          fi
+          mkdir -p firmware-dist
+          cp /tmp/build-app/zephyr/zephyr.bin  "firmware-dist/FireSystem-${PKG_VER}-firmware-app-${{ env.FIRMWARE_BOARD }}.bin"
+          cp /tmp/build-app/zephyr/zephyr.hex  "firmware-dist/FireSystem-${PKG_VER}-firmware-app-${{ env.FIRMWARE_BOARD }}.hex"
+          cp /tmp/build-boot/zephyr/zephyr.bin "firmware-dist/FireSystem-${PKG_VER}-firmware-boot-${{ env.FIRMWARE_BOARD }}.bin"
+          cp /tmp/build-boot/zephyr/zephyr.hex "firmware-dist/FireSystem-${PKG_VER}-firmware-boot-${{ env.FIRMWARE_BOARD }}.hex"
+          ls -lh firmware-dist/
+
+      - name: Verify firmware artifacts and record source provenance
+        run: python3 release-workflow/.github/release/collect-artifacts.py firmware-dist "$FIRMWARE_BOARD"
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: FireSystem-firmware-${{ env.FIRMWARE_BOARD }}-${{ needs.select-source.outputs.sha }}
+          path: firmware-dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [select-source, build-desktop, build-firmware]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+
+    steps:
+      - name: Checkout tagged release metadata
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select-source.outputs.sha }}
+          path: release-source
+          persist-credentials: false
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Verify tag, release assets and provenance
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C release-source rev-parse HEAD)" == "$BUILD_SOURCE_SHA" ]]
+          [[ "$BUILD_SOURCE_SHA" == "$GITHUB_WORKFLOW_SHA" ]]
+          python3 release-source/.github/release/verify-release.py dist-artifacts release-source/desktop/CMakeLists.txt
+          notes="release-source/docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then
+            printf 'notes=%s\n' "$notes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          target_commitish: ${{ needs.select-source.outputs.sha }}
+          overwrite_files: false
+          body_path: ${{ steps.verify.outputs.notes }}
+          generate_release_notes: ${{ steps.verify.outputs.notes == '' }}
+          fail_on_unmatched_files: true
+          files: dist-artifacts/*
