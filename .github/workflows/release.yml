@@ -1,4 +1,4 @@
-name: Windows warning verification (artifacts only)
+name: macOS warning and installer verification (artifacts only)
 
 # Temporary, mirror-excluded validation only. Never publish from this workflow.
 on:
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]
-          sha=0cc4d253123bd121684891e8145611f559703f17
+          sha=57a706313c43b53dd5bcd4ae3cbeb844cefa4861
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
           printf 'Product source %s; workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
@@ -46,8 +46,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: windows-x64
-            os: windows-latest
+          - name: macos-arm64
+            os: macos-15
 
     steps:
       - name: Checkout pinned product source
@@ -217,7 +217,20 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then portable=TGZ; fi
           export QT_QPA_PLATFORM=minimal
           cpack --config build/CPackConfig.cmake -G "$portable" -V
-          cpack --config build/CPackConfig.cmake -G IFW -V
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export FIRE_IFW_BINARYCREATOR="$RUNNER_TEMP/QtIFW-$QTIFW_VERSION/bin/binarycreator"
+            export FIRE_IFW_MAC_LOG="$RUNNER_TEMP/FireSystem-macos-ifw.log"
+            status=0
+            cpack --config build/CPackConfig.cmake -G IFW -V \
+              -D "CPACK_IFW_BINARYCREATOR_EXECUTABLE=$GITHUB_WORKSPACE/release-workflow/.github/release/macos-ifw-dmg.sh" || status=$?
+            if [[ -f "$FIRE_IFW_MAC_LOG" ]]; then cat -- "$FIRE_IFW_MAC_LOG"; fi
+            if (( status != 0 )); then
+              ls -la -- packages packages/_CPack_Packages/Darwin/IFW || true
+              exit "$status"
+            fi
+          else
+            cpack --config build/CPackConfig.cmake -G IFW -V
+          fi
 
       - name: Verify desktop artifacts and record source provenance
         env:
