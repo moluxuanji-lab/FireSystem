@@ -5,11 +5,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_PROJECT_NAME STREQUAL "FireSyste
     find_package(X11 REQUIRED)
 endif()
 
-# Build-only overlay for Qt 6.10's macOS offscreen theme: that theme chooses
-# "Sans Serif", a generic alias the CoreText font database does not provide.
+# Build-only overlay for Qt 6.10's offscreen theme: select the installed
+# platform font on macOS (CoreText) and Windows (FreeType).
 # Keep the checked-out product/tests untouched and keep warnings fatal in the
 # historical wrappers. Only the test runner gets a concrete platform font.
-function(_firesystem_macos_offscreen_test_font)
+function(_firesystem_offscreen_test_font)
     if(NOT TARGET tst_settings_ui)
         message(FATAL_ERROR "Expected the desktop Qt QuickTest runner")
     endif()
@@ -28,24 +28,30 @@ function(_firesystem_macos_offscreen_test_font)
         endif()
     endforeach()
     string(REPLACE "${_includes}" "${_includes}\n#include <QFont>\n#include <QFontDatabase>\n#include <QGuiApplication>" _text "${_text}")
+    if(WIN32)
+        set(_family "Segoe UI")
+    else()
+        set(_family "Helvetica")
+    endif()
     set(_font_slot [=[
     void applicationAvailable()
     {
         if (QGuiApplication::platformName() != QStringLiteral("offscreen"))
             return;
-        const auto family = QStringLiteral("Helvetica");
+        const auto family = QStringLiteral("@CI_FONT_FAMILY@");
         if (!QFontDatabase::families().contains(family))
-            qFatal("macOS QuickTest requires Helvetica in the offscreen font database");
+            qFatal("QuickTest requires @CI_FONT_FAMILY@ in the offscreen font database");
         QGuiApplication::setFont(QFont(family, 9));
     }
 ]=])
+    string(REPLACE "@CI_FONT_FAMILY@" "${_family}" _font_slot "${_font_slot}")
     string(REPLACE "${_slot}" "${_font_slot}\n${_slot}" _text "${_text}")
     set(_generated "${CMAKE_BINARY_DIR}/release-qa/tst_settings_main.cpp")
     file(WRITE "${_generated}" "${_text}")
     set_property(TARGET tst_settings_ui PROPERTY SOURCES "${_generated}")
-    message(STATUS "macOS Qt QuickTest offscreen font: Helvetica (test runner only)")
+    message(STATUS "Qt QuickTest offscreen font: ${_family} (test runner only)")
 endfunction()
 
-if(APPLE AND BUILD_TESTING AND CMAKE_PROJECT_NAME STREQUAL "FireSystem")
-    cmake_language(DEFER CALL _firesystem_macos_offscreen_test_font)
+if((APPLE OR WIN32) AND BUILD_TESTING AND CMAKE_PROJECT_NAME STREQUAL "FireSystem")
+    cmake_language(DEFER CALL _firesystem_offscreen_test_font)
 endif()

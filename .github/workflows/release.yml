@@ -45,7 +45,7 @@ jobs:
           case "$requested" in
             current)
               if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]; then
-                sha=b2d6dbac4807bd3b772d918aa705cd2cc6444293
+                sha=91b19e4e49ea20829c5cfdd190d670e82b0ac3aa
               else
                 sha="$GITHUB_SHA"
               fi
@@ -170,15 +170,27 @@ jobs:
       - name: Build Release
         run: cmake --build build --config Release --parallel
 
-      - name: Configure QtTest report-file transport (Windows)
+      - name: Prepare Windows QtTest report, font and evidence environment
         if: runner.os == 'Windows'
-        shell: bash
-        run: python ../../release-workflow/.github/release/prepare-windows-quicktest.py . build
+        id: windows-quicktest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fonts = Join-Path $env:WINDIR 'Fonts'
+          $segoe = Join-Path $fonts 'segoeui.ttf'
+          if (!(Test-Path -LiteralPath $segoe -PathType Leaf)) {
+            throw "The Windows test runner lacks Segoe UI: $segoe"
+          }
+          $qtFontDir = $fonts.Replace('\', '/')
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("font_dir=" + $qtFontDir) -Encoding utf8
+          python ../../release-workflow/.github/release/prepare-windows-quicktest.py . build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run desktop regression tests
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
+          QT_QPA_FONTDIR: ${{ steps.windows-quicktest.outputs.font_dir }}
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
       - name: Package with CPack (Portable + IFW Installer)
