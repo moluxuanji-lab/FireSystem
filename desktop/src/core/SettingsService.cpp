@@ -859,7 +859,7 @@ QVariantMap SettingsService::inspectProjectHandoffCopyDestination(const QUrl &ur
     return {{"ok", true}, {"url", QUrl::fromLocalFile(path)}, {"path", QDir::toNativeSeparators(path)}};
 }
 
-QString SettingsService::localProjectIdConflict(const QString &id) const
+QString SettingsService::localProjectIdConflict(const QString &id, bool includeHistory) const
 {
     if (id == activeOfflineProject().value("projectId").toString() || id == OfflineProject::defaults()["projectId"].toString())
         return QStringLiteral("新标识与当前工程或本机默认工程冲突");
@@ -874,14 +874,22 @@ QString SettingsService::localProjectIdConflict(const QString &id) const
         return QStringLiteral("本机已有这个标识的工况文件，未覆盖或合并");
     // Input migration can preserve a project's identity in a different
     // namespace. Read validated saved checkpoints; never write their records.
+    if (!includeHistory) return {};
     const auto dir = QDir(QDir(m_storageDir).filePath(QStringLiteral("input-migrations")));
     const auto names = dir.entryList({"input-migration-*.fsmigration"}, QDir::Files | QDir::NoSymLinks, QDir::Name);
     constexpr qsizetype inspectionLimit = 128;
     if (names.size() > inspectionLimit)
         return QStringLiteral("本机迁移记录过多，不能可靠排除标识冲突；请在新的本机工作空间另存");
+    constexpr qint64 historyByteLimit = 8 * 1024 * 1024;
+    qint64 inspectedBytes = 0;
     for (const auto &name : names) {
         if (!InputMigration::validToken(name.mid(16, 36))) continue;
-        const auto record = InputMigration::read(dir.filePath(name));
+        const auto path = dir.filePath(name);
+        const auto size = QFileInfo(path).size();
+        if (size < 0 || size > historyByteLimit - inspectedBytes)
+            return QStringLiteral("本机迁移记录过大，无法完整排查标识冲突；请在新的本机工作空间另存");
+        inspectedBytes += size;
+        const auto record = InputMigration::read(path);
         if (record.error.isEmpty() && (record.before["projectId"] == id || record.after["projectId"] == id))
             return QStringLiteral("本机迁移记录已有这个工程标识");
     }
@@ -907,12 +915,12 @@ QVariantMap SettingsService::saveProjectHandoffCopy(const QString &token, const 
     QString error;
     const auto document = ProjectHandoff::copyDocument(bundle, newId, newName, &error);
     if (!error.isEmpty()) return handoffError(error);
-    error = localProjectIdConflict(newId);
+    error = localProjectIdConflict(newId, false);
     if (!error.isEmpty()) return handoffError(error);
     const auto path = allowedLocalPath(target);
     bool sourceChanged = false;
     error = ProjectHandoff::writeNew(path, document, [&]() {
-        const auto conflict = localProjectIdConflict(newId);
+        const auto conflict = localProjectIdConflict(newId, true);
         if (!conflict.isEmpty()) return conflict;
         sourceChanged = !unchanged(ProjectHandoff::read(check.path));
         return sourceChanged ? changedMessage : QString();

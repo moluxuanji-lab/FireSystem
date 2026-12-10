@@ -268,7 +268,7 @@ private:
         QByteArray fileSha256;
     };
     std::optional<HandoffCopyCheck> m_handoffCopyCheck;
-    QString localProjectIdConflict(const QString &id) const;
+    QString localProjectIdConflict(const QString &id, bool includeHistory) const;
     HandoffReview m_handoffReview;
     bool m_priorAuditPending=false;
     QVariantMap replaceProject(const QJsonObject &data,const QString &consumedDomain);

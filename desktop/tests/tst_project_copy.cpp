@@ -42,7 +42,7 @@ QJsonObject sourceBook(const QString &id, bool withCases = true)
 {
     auto b = ScenarioBook::blank(id);
     if (!withCases) return b;
-    b["cases"] = QJsonArray{QJsonObject{{"id", "check"}, {"name", "确认输入和报警"}, {"endMs", 4},
+    b["cases"] = QJsonArray{QJsonObject{{"id", "case-1"}, {"name", "确认输入和报警"}, {"endMs", 4},
         {"samples", QJsonArray{QJsonObject{{"timeMs", 1}, {"input", "cabinet.temperature"},
             {"physical", "AI1"}, {"value", 85}}}},
         {"expectations", QJsonArray{QJsonObject{{"kind", "occurs"}, {"subject", "level1"},
@@ -185,8 +185,10 @@ private slots:
         QVERIFY2(imported["ok"].toBool(), qPrintable(imported["error"].toString()));
         QCOMPARE(next.activeOfflineProject()["projectId"].toString(), "new-2");
         const auto loaded = next.loadScenarioBook();
-        QCOMPARE(loaded["cases"].toList().size(), 1);
-        QCOMPARE(loaded["reports"].toMap().size(), 0);
+        QVERIFY2(loaded["ok"].toBool(), qPrintable(loaded["error"].toString()));
+        const auto book = loaded["document"].toMap();
+        QCOMPARE(book["cases"].toList().size(), 1);
+        QCOMPARE(book["reports"].toMap().size(), 0);
     }
     void destinationCollisionAndNoPartialWrite()
     {
