@@ -115,10 +115,24 @@ WorkbenchPage {
         }
         linkProblem=false; linkNotice=""; linkCandidate=item.id
     }
+    Timer {
+        id:connectionFeedbackTimer
+        interval:35
+        repeat:true
+        property int checks:0
+        onTriggered:{
+            if (page.linkEdit || !connectionNotice.visible) {stop();return}
+            const p=connectionNotice.mapToItem(page,0,0)
+            if (p.y>=6 && p.y+connectionNotice.height<=page.height-6) {stop();return}
+            page.reveal(connectionNotice)
+            if (++checks>=5) stop()
+        }
+    }
     function finishLinkFeedback() {
-        Qt.callLater(function(){
-            if (page && !page.linkEdit && connectionNotice && connectionNotice.visible) page.reveal(connectionNotice)
-        })
+        // The preview section collapses in the layout after cancel/confirm.
+        // Wait for actual viewport geometry, and never scroll once visible.
+        connectionFeedbackTimer.checks=0
+        connectionFeedbackTimer.restart()
     }
     function cancelLink() {
         closeLink("已取消，连接未改变。",false)

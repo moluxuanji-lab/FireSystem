@@ -122,6 +122,11 @@ TestCase {
         click(o,"graphLinkCancel")
         compare(stable(p),original)
         compare(p.linkEdit,null)
+        const cancelled=child(p,"graphLinkNotice")
+        tryVerify(()=>{
+            const pt=cancelled.mapToItem(p,0,0)
+            return cancelled.text.includes("已取消")&&pt.y>=0&&pt.y+cancelled.height<p.height
+        })
 
         // Same ID in the two namespaces: only the selected action changes.
         click(o,"graphCard-actions-qualified")
@@ -134,7 +139,11 @@ TestCase {
         expected.actions[0].when="inverted"
         compare(stable(p),JSON.stringify(p.canonical(expected)))
         compare(o.svc.activeProjectDigest,applied)
-        verify(child(p,"graphLinkNotice").text.includes("尚未应用"))
+        const confirmed=child(p,"graphLinkNotice")
+        tryVerify(()=>{
+            const pt=confirmed.mapToItem(p,0,0)
+            return confirmed.text.includes("尚未应用")&&pt.y>=0&&pt.y+confirmed.height<p.height
+        })
         verify(!o.svc.virtualBench.connected)
     }
 
