@@ -85,6 +85,18 @@ SectionCard {
             required property var modelData
             width:caseBox.width
             highlighted:caseBox.highlightedIndex===index
+            hoverEnabled:true
+            background:Rectangle {
+                objectName:"handoffReplayCaseOptionBackground"
+                color:option.highlighted ? WorkbenchStyle.tint
+                     : option.hovered ? WorkbenchStyle.hover : WorkbenchStyle.panel
+                Rectangle {
+                    anchors.left:parent.left; anchors.verticalCenter:parent.verticalCenter
+                    height:parent.height*0.55; width:3; radius:1
+                    visible:option.highlighted
+                    color:WorkbenchStyle.accent
+                }
+            }
             Accessible.name:option.modelData.name
             contentItem:Text {
                 objectName:"handoffReplayCaseOption"

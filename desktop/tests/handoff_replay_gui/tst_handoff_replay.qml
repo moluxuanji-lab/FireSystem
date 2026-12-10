@@ -84,14 +84,25 @@ TestCase {
             p.reveal(box);wait(130)
             box.forceActiveFocus()
             keyClick(Qt.Key_Space);tryVerify(()=>box.popup.visible,2000,"case menu must open on keyboard")
+            keyClick(n===0?Qt.Key_Home:Qt.Key_End)
+            const listing=box.popup.contentItem
+            tryVerify(()=>!!listing.itemAtIndex(n))
+            const item=listing.itemAtIndex(n)
+            tryVerify(()=>item.highlighted)
+            const row=get(item,"handoffReplayCaseOption")
+            const bg=get(item,"handoffReplayCaseOptionBackground")
+            function luminance(rgb) {
+                const channel=x=>x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)
+                return 0.2126*channel(rgb.r)+0.7152*channel(rgb.g)+0.0722*channel(rgb.b)
+            }
+            const fgY=luminance(row.color), bgY=luminance(bg.color)
+            verify((Math.max(fgY,bgY)+0.05)/(Math.min(fgY,bgY)+0.05)>=4.5,
+                "highlighted case label must be readable in the active theme")
             if(n===1) {
-                const listing=box.popup.contentItem
-                tryVerify(()=>!!listing.itemAtIndex(n))
-                const row=get(listing.itemAtIndex(n),"handoffReplayCaseOption")
                 compare(row.textFormat,Text.PlainText)
                 compare(row.text,"<b>第二条独立工况</b>")
             }
-            keyClick(n===0?Qt.Key_Home:Qt.Key_End);keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)
             tryCompare(box,"currentIndex",n)
             tryCompare(p.review,"replayCaseId","case-"+(n+1))
         }
@@ -116,6 +127,10 @@ TestCase {
         verify(!p.review.replay.caseId)
         click(p,run)
         tryCompare(p.review.replay,"status","same")
+        svc.setTheme("light");wait(100)
+        select(0) // Verify PlainText contrast in the light theme as well.
+        click(p,run)
+        tryCompare(p.review.replay,"status","different")
         verify(SettingsTestFactory.replaceReviewFixture("left.fshandoff"))
         tryVerify(()=>p.review.sources[1].status==="stale",3500)
         verify(!p.review.replay.caseId)
