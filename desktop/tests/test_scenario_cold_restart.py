@@ -32,7 +32,7 @@ def run(executable, qml_dir, output):
         runs.append({"phase": test, "pid": proc.pid, "exit": code, "sha256": file_sha})
     books = list((output / "scenario-ui-storage").glob("scenario-book-*.json"))
     assert len(books) == 1
-    saved = json.loads(books[0].read_text())
+    saved = json.loads(books[0].read_text(encoding='utf-8'))
     assert saved["projectId"] == "3-isolated-greenhouse"
     assert len(saved["cases"]) == 2
     assert [saved["reports"][case["id"]]["status"] for case in saved["cases"]] == ["pass", "fail"]
