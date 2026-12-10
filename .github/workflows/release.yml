@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/release-ifw-validation ]]
-          sha=1ffe6e2655c89f43da1d47c035263e6732f8a0bf
+          sha=55a3494bec83c9f5c4d274bf1cd65c6f41fa08ee
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
           printf 'Product source %s; workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
   build-desktop:
@@ -38,6 +38,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       BUILD_SOURCE_SHA: ${{ needs.select-source.outputs.sha }}
+      WINDOWS_QT_PYTHON_VERSION: '3.14.10'
     defaults:
       run:
         working-directory: source/desktop
@@ -100,7 +101,7 @@ jobs:
       - name: Setup release Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: ${{ runner.os == 'Windows' && env.WINDOWS_QT_PYTHON_VERSION || '3.12' }}
 
       - name: Select the real Windows Python for Qt installation
         if: runner.os == 'Windows'
@@ -114,16 +115,27 @@ jobs:
           $clean = @($entries | Where-Object { $_.Trim().Trim('"').Replace('\','/').TrimEnd('/') -ne $alias })
           $env:Path = $clean -join ';'
           $python = (Get-Command python.exe -CommandType Application).Source
-          & $python -c 'import sys; assert sys.version_info[:2] == (3, 12)'
-          if ($LASTEXITCODE -ne 0) { throw "Expected real Python 3.12: $python" }
+          $expected = Join-Path $env:pythonLocation 'python.exe'
+          if (![string]::Equals($python, $expected, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "The Windows Qt action must use the setup-python executable: $expected (found $python)"
+          }
+          $version = & $python -c 'import platform; print(platform.python_version())'
+          if ($LASTEXITCODE -ne 0 -or $version -ne $env:WINDOWS_QT_PYTHON_VERSION) {
+            throw "Expected CPython $env:WINDOWS_QT_PYTHON_VERSION, found $version"
+          }
+          Write-Output "Qt installer will use CPython $version at $python"
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("path=" + $env:Path) -Encoding utf8
 
       - name: Install Qt ${{ env.QT_VERSION }} (Windows)
         if: runner.os == 'Windows'
-        uses: jurplel/install-qt-action@v4
+        # v4 at the verified revision: its nested setup-python would otherwise select newer Python.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         env:
           PATH: ${{ steps.qt-python-path.outputs.path }}
+          PIP_ONLY_BINARY: ':all:'
         with:
+          setup-python: 'false'
+          aqtversion: '==3.3.0'
           version: ${{ env.QT_VERSION }}
           modules: 'qt5compat qtshadertools'
           cache: true
