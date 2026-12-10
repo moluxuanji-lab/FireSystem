@@ -1,0 +1,46 @@
+.rewire-tabs{max-width:100%}
+[data-rw-pane][hidden]{display:none!important}
+.rewire{min-width:0}
+.rewire-body{display:grid;gap:13px;padding:0 19px 19px;min-width:0}
+.rewire h3,.rewire h4,.rewire p{margin:0}
+.rewire h3{font-size:15px}.rewire h4{font-size:14px}
+.rewire .muted{font-size:13px;overflow-wrap:anywhere}
+.rewire-state{font-size:13px;color:var(--accent)}
+.rewire-notice{padding:9px 11px;border:1px solid var(--line);border-inline-start:3px solid var(--accent);border-radius:6px;background:var(--surface)}
+.rewire-notice[data-kind=done]{background:var(--good-bg);border-inline-start-color:var(--good)}
+.rewire-notice[data-kind=warn]{background:var(--warn-bg);border-inline-start-color:var(--warn)}
+.rewire-layout{display:grid;grid-template-columns:minmax(150px,.37fr) minmax(0,1fr);align-items:start;gap:14px}
+.rewire-targets,.rewire-inspector{display:grid;gap:9px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:12px}
+.rewire-targets{background:var(--surface)}
+.rewire-port,.rewire-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rewire-ports{display:grid;gap:7px}
+.rewire-port{justify-content:space-between;border-top:1px solid var(--line);padding-top:7px}
+.rewire-port>span{flex:1;min-width:130px;overflow-wrap:anywhere;color:var(--muted)}
+.rewire-port>strong{font-size:13px}
+.rewire-port .btn,.rewire-actions .btn{min-height:34px}
+.rewire-preview{display:grid;gap:9px;padding:12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);min-width:0}
+.rewire-preview label{display:grid;gap:5px;font-size:13px;font-weight:550}
+.rewire-preview select{color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:7px 9px;min-block-size:35px;min-width:0;width:100%;font:inherit}
+.rewire-compare{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}
+.rewire-compare>div{display:grid;gap:3px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--panel);min-width:0;overflow-wrap:anywhere}
+.rewire-compare>div:last-child{border-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
+.rewire-compare small{color:var(--muted);font-size:12px}
+.rewire-compare strong{font-size:14px}.rewire-compare>b{color:var(--accent)}
+.rewire :focus-visible,.rewire-tabs :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:630px){.rewire-layout{grid-template-columns:1fr}.rewire-targets{grid-template-columns:repeat(2,minmax(0,1fr))}.rewire-targets h3{grid-column:1/-1}.rewire-targets .st-item{padding-inline:8px}.rewire-body{padding-inline:12px}}
+@media(max-width:400px){.rewire-compare{grid-template-columns:1fr}.rewire-compare>b{display:none}}
+
+.rewire-board{display:grid;gap:8px;padding:9px;border:1px solid var(--line);border-radius:7px;background:var(--surface)}
+.rewire-wire{display:grid;grid-template-columns:minmax(0,1fr) minmax(17px,.28fr) minmax(64px,auto);gap:6px;align-items:center;min-width:0}
+.rewire-node,.rewire-pin{display:block;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);overflow-wrap:anywhere;font-size:12px}
+.rewire-node code{margin-inline-start:2px;color:var(--muted)}
+.rewire-pin{background:var(--tint);color:var(--accent);font-weight:650;text-align:center}
+.rewire-wire i{position:relative;border-top:2px solid var(--accent)}
+.rewire-wire.proposed i{border-top-style:dashed}
+.rewire-wire i::after{position:absolute;content:"";inline-size:6px;block-size:6px;border:solid var(--accent);border-width:2px 2px 0 0;transform:rotate(45deg);inset-inline-end:0;inset-block-start:-4px}
+.rewire-wire.proposed .rewire-node{border-style:dashed;border-color:var(--accent)}
+.rewire-candidates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:6px}
+.rewire-candidates button{min-width:0;min-height:40px;display:grid;gap:2px;text-align:start;line-height:1.25;font-size:12px;overflow-wrap:anywhere;align-content:center}
+.rewire-candidates button code{color:var(--muted)}
+.rewire-candidates button[aria-pressed=true]{border-color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.rewire-targets small{color:var(--muted)}

@@ -1285,6 +1285,55 @@ body.debug-expanded .dbg-workspace {
 @media(max-width:555px){.hcopy .hcopy-body{padding-inline:13px}.hcopy .hcopy-idgrid{grid-template-columns:1fr}}
 
 </style>
+  <style>
+.rewire-tabs{max-width:100%}
+[data-rw-pane][hidden]{display:none!important}
+.rewire{min-width:0}
+.rewire-body{display:grid;gap:13px;padding:0 19px 19px;min-width:0}
+.rewire h3,.rewire h4,.rewire p{margin:0}
+.rewire h3{font-size:15px}.rewire h4{font-size:14px}
+.rewire .muted{font-size:13px;overflow-wrap:anywhere}
+.rewire-state{font-size:13px;color:var(--accent)}
+.rewire-notice{padding:9px 11px;border:1px solid var(--line);border-inline-start:3px solid var(--accent);border-radius:6px;background:var(--surface)}
+.rewire-notice[data-kind=done]{background:var(--good-bg);border-inline-start-color:var(--good)}
+.rewire-notice[data-kind=warn]{background:var(--warn-bg);border-inline-start-color:var(--warn)}
+.rewire-layout{display:grid;grid-template-columns:minmax(150px,.37fr) minmax(0,1fr);align-items:start;gap:14px}
+.rewire-targets,.rewire-inspector{display:grid;gap:9px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:12px}
+.rewire-targets{background:var(--surface)}
+.rewire-port,.rewire-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rewire-ports{display:grid;gap:7px}
+.rewire-port{justify-content:space-between;border-top:1px solid var(--line);padding-top:7px}
+.rewire-port>span{flex:1;min-width:130px;overflow-wrap:anywhere;color:var(--muted)}
+.rewire-port>strong{font-size:13px}
+.rewire-port .btn,.rewire-actions .btn{min-height:34px}
+.rewire-preview{display:grid;gap:9px;padding:12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);min-width:0}
+.rewire-preview label{display:grid;gap:5px;font-size:13px;font-weight:550}
+.rewire-preview select{color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:7px 9px;min-block-size:35px;min-width:0;width:100%;font:inherit}
+.rewire-compare{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}
+.rewire-compare>div{display:grid;gap:3px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--panel);min-width:0;overflow-wrap:anywhere}
+.rewire-compare>div:last-child{border-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
+.rewire-compare small{color:var(--muted);font-size:12px}
+.rewire-compare strong{font-size:14px}.rewire-compare>b{color:var(--accent)}
+.rewire :focus-visible,.rewire-tabs :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:630px){.rewire-layout{grid-template-columns:1fr}.rewire-targets{grid-template-columns:repeat(2,minmax(0,1fr))}.rewire-targets h3{grid-column:1/-1}.rewire-targets .st-item{padding-inline:8px}.rewire-body{padding-inline:12px}}
+@media(max-width:400px){.rewire-compare{grid-template-columns:1fr}.rewire-compare>b{display:none}}
+
+.rewire-board{display:grid;gap:8px;padding:9px;border:1px solid var(--line);border-radius:7px;background:var(--surface)}
+.rewire-wire{display:grid;grid-template-columns:minmax(0,1fr) minmax(17px,.28fr) minmax(64px,auto);gap:6px;align-items:center;min-width:0}
+.rewire-node,.rewire-pin{display:block;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);overflow-wrap:anywhere;font-size:12px}
+.rewire-node code{margin-inline-start:2px;color:var(--muted)}
+.rewire-pin{background:var(--tint);color:var(--accent);font-weight:650;text-align:center}
+.rewire-wire i{position:relative;border-top:2px solid var(--accent)}
+.rewire-wire.proposed i{border-top-style:dashed}
+.rewire-wire i::after{position:absolute;content:"";inline-size:6px;block-size:6px;border:solid var(--accent);border-width:2px 2px 0 0;transform:rotate(45deg);inset-inline-end:0;inset-block-start:-4px}
+.rewire-wire.proposed .rewire-node{border-style:dashed;border-color:var(--accent)}
+.rewire-candidates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:6px}
+.rewire-candidates button{min-width:0;min-height:40px;display:grid;gap:2px;text-align:start;line-height:1.25;font-size:12px;overflow-wrap:anywhere;align-content:center}
+.rewire-candidates button code{color:var(--muted)}
+.rewire-candidates button[aria-pressed=true]{border-color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.rewire-targets small{color:var(--muted)}
+
+</style>
 </head>
 <body>
   <a class="skip" href="#content">跳到工作区</a>
@@ -9081,6 +9130,141 @@ window.PrototypeHandoffCopy=(()=>{
 </script>
   <script>
 'use strict';
+/* A separate, offline illustration of Qt graph editing. No studio, file or device writes. */
+window.PrototypeGraphRewire=(()=>{
+  const conditions=[
+    {id:'input_a',name:'示例输入 A'},
+    {id:'input_b',name:'示例输入 B'},
+    {id:'maintenance',name:'示例检修标记'},
+    {id:'both',name:'条件组合 · 与',ports:{a:'input_a',b:'input_b'}},
+    {id:'either',name:'条件组合 · 或',ports:{a:'both',b:'maintenance'}},
+    {id:'inverse',name:'条件取反',ports:{a:'maintenance'}},
+    {id:'held',name:'条件保持',ports:{a:'both'}}
+  ];
+  const actions=[{id:'example_log',name:'写一条模拟记录',ports:{when:'held'}}];
+  const targets=[...conditions.filter(x=>x.ports).map(x=>({...x,type:'condition'})),
+    ...actions.map(x=>({...x,type:'action'}))];
+  const labels={a:'输入 A',b:'输入 B',when:'触发条件'};
+
+  const targetKey=x=>x.type+':'+x.id;
+  const wire=(from,port,preview)=>'<div class="rewire-wire'+(preview?' proposed':'')+'" data-rw-wire="'+port+'" data-rw-from="'+esc(from.id)+'" data-dashed="'+preview+'"><span class="rewire-node">'+display(from)+'</span><i aria-hidden="true"></i><span class="rewire-pin">'+labels[port]+'</span></div>';
+  const fixtures=new Map();
+  const get=(project)=>{
+    if(!fixtures.has(project))fixtures.set(project,{revision:0,
+      links:Object.fromEntries(targets.map(x=>[targetKey(x),{...x.ports}]))});
+    return fixtures.get(project);
+  };
+  const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+  const condition=x=>conditions.find(y=>y.id===x);
+  const allowed=(target,port,id)=>{
+    const i=conditions.findIndex(x=>x.id===id);
+    if(i<0||!Object.hasOwn(target.ports,port))return false;
+    return target.type==='action'||i<conditions.findIndex(x=>x.id===target.id);
+  };
+  const typeName=x=>x.type==='action'?'动作':'条件';
+  const display=x=>x?esc(x.name)+' <code>'+esc(x.id)+'</code>':'<span class="muted">请选择已有条件</span>';
+  const layout=legacy=>'<section class="rewire-tabs st-tabs" aria-label="流程设计视图">'
+    +'<button type="button" aria-pressed="true" data-rw-mode="studio">状态机设计</button>'
+    +'<button type="button" aria-pressed="false" data-rw-mode="graph">图形连接（模拟）</button>'
+    +'</section><div data-rw-pane="studio">'+legacy+'</div><section class="rewire card" aria-labelledby="rw-heading" data-rw-pane="graph" hidden></section>';
+  function bind(host,ctx) {
+    const pane=host.querySelector('[data-rw-pane="graph"]');
+    if(!pane)return;
+    const data=get(ctx.project);
+    const studio=host.querySelector('[data-rw-pane="studio"]');
+    const modeButtons=host.querySelectorAll('[data-rw-mode]');
+    let target=targets[0], pending=null, notice='', kind='note';
+    const redraw=(focus,reveal)=>{
+      const start=Object.keys(target.ports);
+      const status=data.revision ? '示例草稿已更改 · 尚未应用' : '原始示例 · 未修改';
+      const sources=pending?conditions.filter(x=>allowed(target,pending.port,x.id)):[];
+      const before=pending?data.links[targetKey(target)][pending.port]:null;
+      const review=pending&&(pending.newId&&allowed(target,pending.port,pending.newId));
+      const confirmable=ctx.canEdit&&review&&pending.newId!==before;
+      pane.innerHTML='<header class="card-head"><h2 id="rw-heading">图形连接</h2><span class="st-pill blue">离线模拟</span></header>'
+        +'<div class="rewire-body"><p class="muted">此处只演示 Qt 工作台的条件与动作连线，不修改原有状态机，也不操作设备。</p>'
+        +'<p class="rewire-state" data-rw="draft"><strong>'+status+'</strong></p>'
+        +(notice?'<p role="status" tabindex="-1" class="rewire-notice" data-kind="'+kind+'" data-rw="notice">'+esc(notice)+'</p>':'')
+        +'<div class="rewire-layout"><div class="rewire-targets" aria-label="目标节点">'
+        +'<h3>选择目标节点</h3>'+targets.map(x=>'<button type="button" class="st-item '+(x===target?'chosen':'')+'" data-rw-target="'+esc(x.id)+'" aria-pressed="'+(x===target)+'">'
+          +'<strong>'+esc(x.name)+'</strong><small>'+typeName(x)+' · '+esc(x.id)+'</small></button>').join('')+'</div>'
+        +'<section class="rewire-inspector" aria-labelledby="rw-target-title"><div><h3 id="rw-target-title">'+esc(target.name)+'</h3>'
+        +'<p class="muted" data-rw="target">'+typeName(target)+' · '+esc(target.id)+'</p></div>'
+        +'<div class="rewire-board" aria-label="所选目标的连接图"><h4>当前连线图</h4><p class="muted">来源 → 所选目标端口</p>'
+        +start.map(p=>wire(condition(data.links[targetKey(target)][p]),p,false)).join('')+'</div>'
+        +'<div class="rewire-ports"><h4>连接端口</h4>'+start.map(p=>'<div class="rewire-port" data-rw-current="'+p+'"><strong>'+labels[p]+'</strong><span>'+display(condition(data.links[targetKey(target)][p]))+'</span>'
+          +'<button type="button" class="btn" data-rw-change="'+p+'" aria-label="更换连接：'+labels[p]+'"'+(!ctx.canEdit?' disabled':'')+'>更换连接</button></div>').join('')+'</div>'
+        +(!ctx.canEdit?'<p class="muted">当前演示账号只能查看。</p>':'')
+        +(pending?'<div class="rewire-preview" data-rw="preview"><h4>更换连接</h4><p data-rw="scope">'+typeName(target)+' · <code>'+esc(target.id)+'</code> / '+labels[pending.port]+'</p>'
+          +'<p class="muted">在图中点选一个可用的条件节点，或使用下拉选择。</p><div class="rewire-candidates" aria-label="可用条件节点">'
+          +sources.map(x=>'<button type="button" class="btn" aria-pressed="'+(x.id===pending.newId)+'" data-rw-pick="'+esc(x.id)+'">'+display(x)+'</button>').join('')+'</div>'
+          +'<label><span>新来源（仅列出合法条件）</span><select data-rw="source"><option value="">选择已有条件</option>'
+          +sources.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===pending.newId?' selected':'')+'>'+esc(x.name)+' · '+esc(x.id)+'</option>').join('')+'</select></label>'
+          +'<div class="rewire-compare" data-rw="compare"><div><small>旧来源</small><strong>'+display(condition(before))+'</strong></div><b aria-hidden="true">→</b><div><small>新来源</small><strong>'+display(condition(pending.newId))+'</strong></div></div>'
+          +(review&&pending.newId!==before?'<div class="rewire-board" aria-label="预览连线"><p class="muted">虚线：待确认，不改变当前连线</p>'+wire(condition(pending.newId),pending.port,true)+'</div>':'')
+          +'<p class="muted" data-rw="hint">'+(review&&pending.newId===before?'来源与原连接相同，没有改动。':!review?'选中新的合法来源后才能确认。':'确认仅更新此端口的流程草稿。')+'</p>'
+          +'<div class="rewire-actions"><button type="button" class="btn primary" data-rw="confirm"'+(confirmable?'':' disabled')+'>确认到草稿</button><button type="button" class="btn" data-rw="cancel">取消</button></div></div>':'')
+        +'</section></div></div>';
+      const savedFocus=pane.querySelector(focus);
+      if(savedFocus)savedFocus.focus();
+      if(reveal){
+        const box=pane.querySelector(reveal)?.getBoundingClientRect();
+        if(box)host.scrollTop+=Math.max(0,box.bottom-host.getBoundingClientRect().bottom+12);
+      }
+    };
+    const inform=(message,nextKind)=>{notice=message;kind=nextKind;};
+    function mode(which) {
+      const isGraph=which==='graph';
+      studio.hidden=isGraph;pane.hidden=!isGraph;
+      for(const btn of modeButtons)btn.setAttribute('aria-pressed',String(btn.dataset.rwMode===which));
+      if(isGraph)redraw();
+      else{pending=null;notice='';}
+    }
+    for(const btn of modeButtons)btn.addEventListener('click',()=>mode(btn.dataset.rwMode));
+    pane.addEventListener('click',e=>{
+      const button=e.target.closest('button');
+      if(!button)return;
+      if(button.dataset.rwTarget) {
+        target=targets.find(x=>x.id===button.dataset.rwTarget);
+        pending=null;notice='';redraw('[data-rw-target="'+target.id+'"]');return;
+      }
+      if(button.dataset.rwChange&&ctx.canEdit){
+        const port=button.dataset.rwChange;
+        if(!Object.hasOwn(target.ports,port))return;
+        pending={port,newId:'',revision:data.revision};notice='';redraw('[data-rw="source"]');return;
+      }
+      if(button.dataset.rwPick&&pending&&ctx.canEdit){
+        const id=button.dataset.rwPick;
+        if(!allowed(target,pending.port,id))return;
+        pending.newId=id;redraw('[data-rw-pick="'+id+'"]','.rewire-actions');return;
+      }
+      if(button.dataset.rw==='cancel'&&pending){
+        const port=pending.port;
+        pending=null;inform('已取消，没有更改连接。','note');
+        redraw('[data-rw-change="'+port+'"]');return;
+      }
+      if(button.dataset.rw==='confirm'&&pending&&ctx.canEdit){
+        const {port,newId,revision}=pending;
+        if(revision!==data.revision){pending=null;inform('草稿已更改，请重新预览连接。','warn');redraw('[data-rw="notice"]');return;}
+        if(!allowed(target,port,newId)||newId===data.links[targetKey(target)][port])return;
+        data.links[targetKey(target)][port]=newId;
+        data.revision+=1;
+        pending=null;inform('仅写入流程草稿，尚未应用。本演示没有可用于新草稿的回放结果。','done');
+        redraw('[data-rw="notice"]','.rewire-board');
+      }
+    });
+    pane.addEventListener('change',e=>{
+      if(e.target.dataset.rw!=='source'||!pending)return;
+      const id=e.target.value;
+      pending.newId=allowed(target,pending.port,id)?id:'';
+      redraw('[data-rw="source"]',pending.newId?'.rewire-actions':null);
+    });
+  }
+  return {layout,bind};
+})();
+</script>
+  <script>
+'use strict';
 const pages={
   operations:['运行监控','pulse','',''],
   overview:['运行总览','grid','operations','查看当前编组的设备、告警与保护资源。'],
@@ -9237,8 +9421,9 @@ function render(){
   const subtitle=page==='overview'?`<span${Object.hasOwn(projectTemplates,state.project)?'':' data-no-i18n'}>${esc(project().name)}</span><span class="middle-dot">·</span>${localTime(Date.now(),true)}<span class="middle-dot">·</span>模拟数据`:description;
   content.innerHTML=`<div class="canvas"><div class="crumb"><button class="crumb-link" data-go="${breadcrumbHome}">FireSystem</button>${icon('chevron',11)}${parent?parent+icon('chevron',11):''}<b aria-current="page">${title}</b></div>
   <div class="page-head"><div><div class="title-line"><h1>${title}</h1>${page==='overview'?`<span class="live-tag"><i></i>监控中</span>`:''}</div>${subtitle?`<p>${subtitle}</p>`:''}</div><div class="head-actions">${headingActions}</div></div>
-  <div id="page-body">${needsController?card('控制器',empty('当前项目未配置控制器。'),withNav('projects','项目选择')):pageViews[page]?pageViews[page]():['config','protocol','workflow'].includes(page)?window.PrototypeStudio.render(page,context()):window.PrototypeService.render(page,context())}</div></div>`;
+  <div id="page-body">${needsController?card('控制器',empty('当前项目未配置控制器。'),withNav('projects','项目选择')):pageViews[page]?pageViews[page]():page==='workflow'?window.PrototypeGraphRewire.layout(window.PrototypeStudio.render(page,context())):['config','protocol'].includes(page)?window.PrototypeStudio.render(page,context()):window.PrototypeService.render(page,context())}</div></div>`;
   if(['config','protocol','workflow'].includes(page))window.PrototypeStudio.bind(page,context());
+  if(page==='workflow')window.PrototypeGraphRewire.bind(content,context());
   if(page==='terminal'&&!needsController)window.PrototypeDebug.bind(debugContext());
   if(page==='project-handoff')window.PrototypeHandoffCopy.bind(content);
   if(!needsController&&servicePages.includes(page))window.PrototypeService.bind(page,context());
