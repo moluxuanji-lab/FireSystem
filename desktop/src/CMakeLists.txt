@@ -29,6 +29,7 @@ qt_add_library(${CORE_TARGET} STATIC
     core/ProjectComparison.cpp
     core/ProjectHandoff.h
     core/ProjectHandoff.cpp
+    core/NewLocalDocument.cpp
     core/InputMigration.h
     core/InputMigration.cpp
     core/ScenarioBook.h
