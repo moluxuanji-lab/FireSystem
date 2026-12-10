@@ -31,9 +31,9 @@ def verify(exe, qml, out):
         assert sha(exe) == runner_hash
         runs.append({"side": side, "pid": process.pid, "sha256": runner_hash})
     file = out / "author.fshandoff"
-    package = json.loads(file.read_text())
-    original = json.loads((out / "without-cases.fshandoff").read_text())
-    exported_json = json.loads((out / "reader-classic-project.json").read_text())
+    package = json.loads(file.read_text(encoding='utf-8'))
+    original = json.loads((out / "without-cases.fshandoff").read_text(encoding='utf-8'))
+    exported_json = json.loads((out / "reader-classic-project.json").read_text(encoding='utf-8'))
     assert package["project"] == exported_json == original["project"]
     assert original["scenarios"]["cases"] == []
     assert set(package) == {"format", "version", "project", "scenarios", "integrity"}

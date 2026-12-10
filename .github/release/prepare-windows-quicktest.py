@@ -14,6 +14,17 @@ WRAPPERS = ("test_cold_projects.py", "test_scenario_cold_restart.py",
             "test_handoff_gui.py", "test_input_migration_gui.py")
 
 
+# The Qt author writes UTF-8 project/handoff JSON regardless of the runner's
+# ANSI code page. Preserve historical commits; adapt only their test copies.
+UTF8_FIXTURE_READS = {
+    "test_scenario_cold_restart.py": ("books[0].read_text()",),
+    "test_handoff_gui.py": (
+        "file.read_text()",
+        '(out / "without-cases.fshandoff").read_text()',
+        '(out / "reader-classic-project.json").read_text()',
+    ),
+}
+
 def rewrite(text: str, name: str) -> str:
     output, count = re.subn(r'"-o", "-,txt"', '"-o", f"{log.with_suffix(\'.qtest.txt\')},txt"', text)
     if count != 1:
@@ -24,15 +35,20 @@ def rewrite(text: str, name: str) -> str:
         i, data = match.groups()
         return (
             f"{i}report = log.with_suffix('.qtest.txt')\n"
-            f"{i}transport = log.read_text(encoding='utf-8', errors='replace')\n"
+            f"{i}transport = log.read_text(encoding='utf-8')\n"
             f"{i}if not report.is_file():\n"
             f"{i}    raise RuntimeError(f'QtTest report missing, exit={{code}}; captured output:\\n{{transport}}')\n"
-            f"{i}{data} = f'QtTest child exit={{code}}\\n' + report.read_text(encoding='utf-8', errors='replace') + '\\n' + transport"
+            f"{i}{data} = f'QtTest child exit={{code}}\\n' + report.read_text(encoding='utf-8') + '\\n' + transport"
         )
 
     output, count = line.subn(collect, output)
     if count != 1:
         raise ValueError(f"{name}: expected exactly one QtTest readback, got {count}")
+    for old in UTF8_FIXTURE_READS.get(name, ()):
+        explicit = old[:-1] + "encoding='utf-8')"
+        if output.count(old) + output.count(explicit) != 1:
+            raise ValueError(f"{name}: UTF-8 fixture read changed: {old}")
+        output = output.replace(old, explicit)
     compile(output, name, "exec")
     if any(text.count(x) != output.count(x) for x in ("if code", "QWARN", "FAIL!", "PASS ", "timeout=120")):
         raise ValueError(f"{name}: a test gate changed")
