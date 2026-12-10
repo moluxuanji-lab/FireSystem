@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 import "../components"
 
 SectionCard {
@@ -71,6 +72,27 @@ SectionCard {
         textRole:"name"
         currentIndex:pane.cases.findIndex(c=>c.id===pane.review.replayCaseId)
         displayText:pane.selected ? pane.selected.name+" · "+pane.selected.id : pane.t("选择一条工况")
+        // A bundle's name is data, not QML rich text, even in the popup.
+        contentItem:Text {
+            objectName:"handoffReplayCaseDisplay"
+            text:caseBox.displayText; textFormat:Text.PlainText
+            verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight
+            font:caseBox.font; color:WorkbenchStyle.ink
+        }
+        delegate:Controls.ItemDelegate {
+            id:option
+            required property int index
+            required property var modelData
+            width:caseBox.width
+            highlighted:caseBox.highlightedIndex===index
+            Accessible.name:option.modelData.name
+            contentItem:Text {
+                objectName:"handoffReplayCaseOption"
+                text:option.modelData.name; textFormat:Text.PlainText
+                verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight
+                font:caseBox.font; color:WorkbenchStyle.ink
+            }
+        }
         Accessible.name:pane.t("左侧基准包的工况")
         onActivated:index=>pane.service.selectHandoffReplayCase(pane.cases[index].id)
     }

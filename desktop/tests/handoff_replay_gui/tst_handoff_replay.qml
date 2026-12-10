@@ -34,7 +34,7 @@ TestCase {
         return {format:"firesystem.scenario-book",version:1,projectId:id,cases:[
                 {id:"case-1", name:"同一个左侧工况", endMs:500,
                  samples:[{timeMs:100,input:"ack",physical:"DI2",value:1}],expectations:expectations},
-                {id:"case-2", name:"第二条独立工况", endMs:500, samples:[],
+                {id:"case-2", name:"<b>第二条独立工况</b>", endMs:500, samples:[],
                  expectations:[{kind:"output",subject:"lamp",on:false}]}],reports:{}}
     }
     function project(svc,id,delayed) {
@@ -84,6 +84,13 @@ TestCase {
             p.reveal(box);wait(130)
             box.forceActiveFocus()
             keyClick(Qt.Key_Space);tryVerify(()=>box.popup.visible,2000,"case menu must open on keyboard")
+            if(n===1) {
+                const listing=box.popup.contentItem
+                tryVerify(()=>!!listing.itemAtIndex(n))
+                const row=get(listing.itemAtIndex(n),"handoffReplayCaseOption")
+                compare(row.textFormat,Text.PlainText)
+                compare(row.text,"<b>第二条独立工况</b>")
+            }
             keyClick(n===0?Qt.Key_Home:Qt.Key_End);keyClick(Qt.Key_Return)
             tryCompare(box,"currentIndex",n)
             tryCompare(p.review,"replayCaseId","case-"+(n+1))
@@ -103,6 +110,9 @@ TestCase {
         verify(get(first,"handoffReplayAssertionLeft").text.includes("100 ms"))
         verify(get(first,"handoffReplayAssertionRight").text.includes("300 ms"))
         select(1)
+        const shown=get(box,"handoffReplayCaseDisplay")
+        compare(shown.textFormat,Text.PlainText)
+        verify(shown.text.includes("<b>第二条独立工况</b>"))
         verify(!p.review.replay.caseId)
         click(p,run)
         tryCompare(p.review.replay,"status","same")
