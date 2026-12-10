@@ -2,6 +2,10 @@ name: GitHub to Gitee Mirror
 
 on:
   push:
+    branches-ignore:
+      - 'ci/**'
+    tags:
+      - '**'
   schedule:
     - cron: "17 3 * * *"
       timezone: "Asia/Singapore"
@@ -46,9 +50,13 @@ jobs:
 
           git clone --mirror "$source_url" source.git
 
-          # Update every source branch. Do not delete Gitee-only branches.
+          # Recheck every source branch: scheduled/manual runs must also exclude CI.
+          # Do not delete Gitee-only branches.
           while IFS= read -r branch; do
             [[ -n "$branch" ]] || continue
+            case "$branch" in
+              ci/*) continue ;;
+            esac
             target_branch="$branch"
 
             # Mirror each GitHub branch to the same-named Gitee branch.
