@@ -51,7 +51,10 @@ WorkbenchPage {
     onGraphChanged: if (linkEdit) closeLink("流程草稿已变化，请重新选择目标端口。", true)
     onLinkProjectEpochChanged: {
         if (linkEdit) closeLink("当前工程已变化，请重新选择目标端口。",true)
-        if (obsoleteGraphPage) {result=null; undoDraft=null}
+    }
+    onObsoleteGraphPageChanged: if (obsoleteGraphPage) {
+        result=null
+        undoDraft=null
     }
     onLinkProjectTokenChanged: if (linkEdit) closeLink("当前工程已变化，请重新选择目标端口。", true)
     onSelectedChanged: if (linkEdit) closeLink("目标已变化，请重新选择端口。",true)
@@ -270,6 +273,7 @@ WorkbenchPage {
         Layout.fillWidth:true;title:page.t("项目流程");glyph:"flow"
         Text {
             Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText
+            objectName:"graphProjectStamp"
             color:page.obsoleteGraphPage?WorkbenchStyle.danger:WorkbenchStyle.ink
             text: page.obsoleteGraphPage ? page.t("此页仍显示旧工程草稿。请重新打开流程图，不能应用或回放旧图。")
                 : page.t("当前工程")+"："+(page.service?page.service.activeOfflineProject.name:"—")+"  ·  "
@@ -506,10 +510,10 @@ WorkbenchPage {
             WorkbenchButton {text:page.t("回放");objectName:"graphReplay";primary:true;onClicked:page.replay()}
         }
         Text {Layout.fillWidth:true;color:WorkbenchStyle.muted;text:page.t("样本数")+" · "+page.frames.length}
-        Text {Layout.fillWidth:true;visible:!!page.result;text:page.result?(page.result.ok?page.t("回放已执行，不等同验收通过"):page.t("仿真失败（部分记录）")):"";color:page.result&&page.result.ok?WorkbenchStyle.ink:WorkbenchStyle.danger}
-        Text {Layout.fillWidth:true;visible:page.result&&page.result.journal&&page.result.journal.omittedRecords>0
+        Text {Layout.fillWidth:true;visible:!page.obsoleteGraphPage&&!!page.result;text:page.result?(page.result.ok?page.t("回放已执行，不等同验收通过"):page.t("仿真失败（部分记录）")):"";color:page.result&&page.result.ok?WorkbenchStyle.ink:WorkbenchStyle.danger}
+        Text {Layout.fillWidth:true;visible:!page.obsoleteGraphPage&&page.result&&page.result.journal&&page.result.journal.omittedRecords>0
             text:visible?page.t("显示记录已达上限，未显示")+" · "+page.result.journal.omittedRecords:"";color:WorkbenchStyle.muted}
-        Repeater {model:page.result && page.result.journal?page.result.journal.records.slice(-32):[]
+        Repeater {model:!page.obsoleteGraphPage && page.result && page.result.journal?page.result.journal.records.slice(-32):[]
             Text {required property var modelData;Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.ink
                 text:modelData.timeMs+" ms    "+modelData.event+"    "+modelData.detail;textFormat:Text.PlainText}}
     }

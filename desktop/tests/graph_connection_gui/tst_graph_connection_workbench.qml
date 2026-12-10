@@ -166,6 +166,8 @@ TestCase {
 
     function test_project_switch_blocks_old_page() {
         const o=open(),p=o.page
+        click(o,"graphReplay")
+        verify(p.result&&p.result.ok)
         click(o,"graphCard-nodes-qualified")
         click(o,"graphLinkPort-b")
         click(o,"graphCard-nodes-permitBeta")
@@ -175,6 +177,7 @@ TestCase {
         other.name="另一个离线工程"
         other.workflow.nodes[3].b="permitBeta"
         verify(o.svc.activateOfflineProject(other).ok)
+        tryCompare(p,"result",null)
         compare(p.linkEdit,null)
         verify(child(p,"graphLinkNotice").text.includes("工程已变化"))
         const current=o.svc.activeProjectDigest
@@ -184,6 +187,22 @@ TestCase {
         click(o,"graphApply")
         compare(o.svc.activeProjectDigest,current)
         compare(o.svc.activeOfflineProject.workflow.nodes[3].b,"permitBeta")
+    }
+
+    function test_project_switch_clears_replay_without_preview() {
+        const o=open(),p=o.page
+        click(o,"graphReplay")
+        verify(p.result&&p.result.ok)
+        compare(p.linkEdit,null)
+        const other=JSON.parse(JSON.stringify(o.svc.activeOfflineProject))
+        other.projectId="graph-link-new-no-preview"
+        other.workflow.nodes[3].a="permitBeta"
+        verify(o.svc.activateOfflineProject(other).ok)
+        tryCompare(p,"result",null)
+        verify(child(p,"graphProjectStamp").text.includes("旧工程草稿"))
+        click(o,"graphReplay")
+        compare(p.result,null)
+        compare(o.svc.activeOfflineProject.workflow.nodes[3].a,"permitBeta")
     }
 
     function test_draft_then_explicit_apply() {
