@@ -23,6 +23,8 @@ qt_add_library(${CORE_TARGET} STATIC
     ../../common/preview/scan.h
     core/HandoffReview.h
     core/HandoffReview.cpp
+    core/HandoffReplay.h
+    core/HandoffReplay.cpp
     core/ProjectComparison.h
     core/ProjectComparison.cpp
     core/ProjectHandoff.h
@@ -113,6 +115,7 @@ qt_add_qml_module(${UI_TARGET}
         qml/pages/ProjectHandoffPage.qml
         qml/pages/ProjectHandoffCopyPane.qml
         qml/pages/ProjectReviewPage.qml
+        qml/pages/HandoffReplayPane.qml
         qml/pages/InputMigrationPage.qml
         qml/pages/ProjectProfilePage.qml
         qml/pages/WorkflowPreviewPage.qml

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="debug.css">
   <link rel="stylesheet" href="handoff-copy.css">
   <link rel="stylesheet" href="graph-rewire.css">
+  <link rel="stylesheet" href="scenario-compare.css">
 </head>
 <body>
   <a class="skip" href="#content">跳到工作区</a>
@@ -24,6 +25,43 @@
   <input hidden type="file" id="firmware-local-file" accept=".bin,.hex">
   <dialog id="dialog"><div id="dialog-body"></div></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
+  <template id="scenario-compare-template">
+    <section class="scmp" aria-label="模拟双包工况复跑" id="scenario-compare">
+      <p class="scmp-explain">离线模拟。选择内置交接包，用同一个左基准工况回放两次。这里不读取实际项目、不写项目文件，也不连接设备。</p>
+      <div class="scmp-pair">
+        <section class="scmp-side" aria-label="左 · 基准">
+          <label><span>左 · 基准交接包</span><select data-sc="base"></select></label>
+          <p data-sc="base-id" class="scmp-id">未选基准交接包</p>
+        </section>
+        <section class="scmp-side candidate" aria-label="右 · 候选">
+          <label><span>右 · 候选交接包</span><select data-sc="candidate"></select></label>
+          <p data-sc="candidate-id" class="scmp-id">未选候选交接包</p>
+        </section>
+      </div>
+      <section class="scmp-case">
+        <label><span>左侧基准包的工况</span><select data-sc="scenario" disabled></select></label>
+        <p data-sc="basis" class="scmp-rule">输入与预期均来自左侧，不使用右侧同名定义。</p>
+        <p data-sc="ignored" class="scmp-alert" hidden></p>
+      </section>
+      <div class="scmp-run"><button type="button" class="btn primary" data-sc="run" disabled>两份包分别复跑</button></div>
+      <p class="scmp-outcome" role="status" aria-live="polite" tabindex="-1" data-sc="status">尚未运行。先选择两份内置交接包和一个基准工况。</p>
+      <section class="scmp-results" aria-label="双包判分和证据" data-sc="results" hidden>
+        <p data-sc="difference" class="scmp-difference"></p>
+        <p data-sc="result-basis" class="scmp-rule"></p>
+        <div class="scmp-pair">
+          <section class="scmp-side" aria-label="左基准的结果">
+            <h3>左 · 基准</h3><p data-sc="left-identity" class="scmp-id"></p>
+            <p data-sc="left-verdict" class="scmp-badge"></p><ul data-sc="left-evidence" class="scmp-evidence"></ul>
+          </section>
+          <section class="scmp-side candidate" aria-label="右候选的结果">
+            <h3>右 · 候选</h3><p data-sc="right-identity" class="scmp-id"></p>
+            <p data-sc="right-verdict" class="scmp-badge"></p><ul data-sc="right-evidence" class="scmp-evidence"></ul>
+          </section>
+        </div>
+        <p class="scmp-explain">结果只描述当前模拟工况，不能作为上线或真机验证结论。</p>
+      </section>
+    </section>
+  </template>
   <noscript>请启用 JavaScript 以操作离线原型。</noscript>
   <script src="icons.js"></script>
   <script src="train.js"></script>
@@ -48,6 +86,7 @@
   <script src="debug-workspace.js"></script>
   <script src="handoff-copy.js"></script>
   <script src="graph-rewire.js"></script>
+  <script src="scenario-compare.js"></script>
   <script src="workbench.js"></script>
 </body>
 </html>

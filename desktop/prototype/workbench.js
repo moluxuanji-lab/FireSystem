@@ -9,6 +9,7 @@ const pages={
   protocol:['协议设计','network','engineering',''],
   workflow:['流程设计','flow','engineering','编辑业务状态与转移，在本地运行仿真。'],
   projects:['项目选择','folder','engineering',''],
+  'project-review':['版本比对','folder','engineering','使用同一个左基准工况比较两份内置交接包。'],
   'project-handoff':['工程交接','folder','engineering','从交接包另存独立项目。此处仅为离线模拟。'],
   maintenance:['维护工具','settings','',''],
   controls:['控制与气瓶','bottle','maintenance','查看控制条件，登记换瓶并追踪维护记录。'],
@@ -159,6 +160,7 @@ function render(){
   if(['config','protocol','workflow'].includes(page))window.PrototypeStudio.bind(page,context());
   if(page==='workflow')window.PrototypeGraphRewire.bind(content,context());
   if(page==='terminal'&&!needsController)window.PrototypeDebug.bind(debugContext());
+  if(page==='project-review')window.PrototypeScenarioCompare.bind(content);
   if(page==='project-handoff')window.PrototypeHandoffCopy.bind(content);
   if(!needsController&&servicePages.includes(page))window.PrototypeService.bind(page,context());
   if(page==='settings-license'&&state.signedIn&&!state.licensed){

@@ -1,4 +1,4 @@
-name: Validate round 08 packages
+name: Validate round 09 packages
 
 on:
   push:
@@ -21,17 +21,17 @@ jobs:
     outputs:
       sha: ${{ steps.source.outputs.sha }}
     steps:
-      - name: Resolve exact eighth-round product source
+      - name: Resolve exact ninth-round product source
         id: source
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/ci/release-ifw-validation
-          sha=fef3f25f97c05cccf2c05be949b64c605d61ef53
+          sha=7f6acacf11183395fda467e85f76524da0ad8c40
           test "$sha" != "$GITHUB_WORKFLOW_SHA"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          printf 'Building product round-08 at %s using workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
+          printf 'Building product round-09 at %s using workflow %s\n' "$sha" "$GITHUB_WORKFLOW_SHA"
       - name: Checkout exact user-reviewed prototype snapshot
         uses: actions/checkout@v7
         with:
@@ -52,8 +52,9 @@ jobs:
           done
           python3 desktop/prototype/build_portable.py
           git diff --exit-code -- desktop/prototype/FireSystem.html
-          printf '%s  %s\n' '87f060d3ca898692d52c02b9a4fe35bf7840130cf485020630090f58b7c42894' desktop/prototype/FireSystem.html | sha256sum --check -
+          printf '%s  %s\n' '6b9ab1acf3ac3a2f76dc7292b5feb56702c513a989f349ae67c451f667982b5c' desktop/prototype/FireSystem.html | sha256sum --check -
           node --check desktop/prototype/graph-rewire.js
+          node --check desktop/prototype/scenario-compare.js
           printf 'Exact offline prototype reproduced from %s\n' "$BUILD_SOURCE_SHA"
   build-desktop:
     name: Build Desktop (${{ matrix.name }})
@@ -230,9 +231,9 @@ jobs:
           python ../../release-workflow/.github/release/prepare-windows-quicktest.py . build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm all 29 desktop tests are registered
+      - name: Confirm all 31 desktop tests are registered
         run: >-
-          python -c "import json, subprocess, sys; tests = json.loads(subprocess.check_output(['ctest', '--test-dir', 'build', '-C', 'Release', '--show-only=json-v1']))['tests']; names = {test['name'] for test in tests}; print(len(tests), 'registered desktop tests'); sys.exit(0 if len(tests) == 29 and {'tst_scan_inspection', 'tst_scan_inspection_gui', 'tst_project_copy', 'tst_project_copy_gui', 'tst_graph_connection', 'tst_graph_connection_gui'} <= names else 1)"
+          python -c "import json, subprocess, sys; tests = json.loads(subprocess.check_output(['ctest', '--test-dir', 'build', '-C', 'Release', '--show-only=json-v1']))['tests']; names = {test['name'] for test in tests}; print(len(tests), 'registered desktop tests'); sys.exit(0 if len(tests) == 31 and {'tst_scan_inspection', 'tst_scan_inspection_gui', 'tst_project_copy', 'tst_project_copy_gui', 'tst_graph_connection', 'tst_graph_connection_gui', 'tst_handoff_replay', 'tst_handoff_replay_gui'} <= names else 1)"
 
       - name: Run desktop regression tests
         env:

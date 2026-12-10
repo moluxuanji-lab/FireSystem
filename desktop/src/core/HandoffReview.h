@@ -19,6 +19,8 @@ public:
     void choose(int side, const QUrl &url);
     void clear(int side, bool cancelled = false);
     void compare();
+    void selectReplayCase(const QString &id);
+    void replay();
     void reset();
     void recheck();
 
@@ -36,11 +38,14 @@ private:
     QFileSystemWatcher m_watch;
     QTimer m_settle, m_poll;
     QVariantList m_groups;
-    QString m_error;
+    QString m_error, m_replayCase;
+    QVariantMap m_replay;
     bool m_compared = false, m_sameId = false;
 
     void startWatch();
     void clearResult();
     void rejectChanged(Selected &s);
+    bool readPair(std::array<ProjectHandoff::Bundle, sides> &snapshots);
+    bool stillCurrent();
 };
 }
