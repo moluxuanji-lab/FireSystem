@@ -107,20 +107,51 @@ jobs:
             libxcb-cursor0 \
             libvulkan-dev
 
-      - name: Install macOS build dependencies
+      - name: Ensure macOS Ninja is available
         if: runner.os == 'macOS'
-        run: brew install ninja
+        shell: bash
+        run: |
+          if ! command -v ninja >/dev/null 2>&1; then brew install ninja; fi
+          ninja --version
 
-      - name: Setup MSVC environment (Windows)
+      - name: Setup Visual Studio 2022 x64 environment
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        shell: pwsh
+        run: ../../release-workflow/.github/release/setup-msvc.ps1
 
       - name: Setup release Python
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
-      - name: Install Qt ${{ env.QT_VERSION }}
+      - name: Select the real Windows Python for Qt installation
+        if: runner.os == 'Windows'
+        id: qt-python-path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps'
+          $alias = [IO.Path]::GetFullPath($alias).Replace('\','/').TrimEnd('/')
+          $entries = @($env:Path.Split(';', [StringSplitOptions]::RemoveEmptyEntries))
+          $clean = @($entries | Where-Object { $_.Trim().Trim('"').Replace('\','/').TrimEnd('/') -ne $alias })
+          $env:Path = $clean -join ';'
+          $python = (Get-Command python.exe -CommandType Application).Source
+          & $python -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          if ($LASTEXITCODE -ne 0) { throw "Expected real Python 3.12: $python" }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("path=" + $env:Path) -Encoding utf8
+
+      - name: Install Qt ${{ env.QT_VERSION }} (Windows)
+        if: runner.os == 'Windows'
+        uses: jurplel/install-qt-action@v4
+        env:
+          PATH: ${{ steps.qt-python-path.outputs.path }}
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: 'qt5compat qtshadertools'
+          cache: true
+
+      - name: Install Qt ${{ env.QT_VERSION }} (Linux and macOS)
+        if: runner.os != 'Windows'
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
