@@ -1,4 +1,5 @@
 #include "ProjectHandoff.h"
+#include "NewLocalDocument.h"
 #include "OfflineProject.h"
 #include "ScenarioBook.h"
 #include "WorkflowPreview.h"
@@ -10,16 +11,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
-#include <QScopeGuard>
 #include <QSet>
-#include <QTemporaryFile>
 #include <algorithm>
-
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace FireSystem::ProjectHandoff {
 namespace {
@@ -209,32 +202,7 @@ QJsonObject copyDocument(const Bundle &source, const QString &id, const QString 
 
 QString newDestination(const QString &path, QString *error)
 {
-    error->clear();
-    if (path.isEmpty() || path.contains(QChar::Null) || !QDir::isAbsolutePath(path) ||
-        QDir::cleanPath(path) != path || path.startsWith("//")) {
-        *error = QStringLiteral("请选择普通本地目录中的新 .fshandoff 文件");
-        return {};
-    }
-    const QFileInfo selected(path);
-    const auto fileName = selected.fileName();
-    if (fileName.size() <= 10 || !fileName.endsWith(".fshandoff", Qt::CaseInsensitive) ||
-        fileName.contains(':') || fileName.contains(QChar::Null)) {
-        *error = QStringLiteral("另存路径必须是新的 .fshandoff 文件名");
-        return {};
-    }
-    const QFileInfo folder(selected.absolutePath());
-    const auto canonical = folder.canonicalFilePath();
-    if (!folder.isNativePath() || !folder.isDir() || folder.isSymLink() || folder.isJunction() || canonical.isEmpty()) {
-        *error = QStringLiteral("目标目录不存在或是链接，请选择普通目录");
-        return {};
-    }
-    const auto target = QDir(canonical).filePath(fileName);
-    const QFileInfo targetInfo(target);
-    if (targetInfo.exists() || targetInfo.isSymLink() || targetInfo.isJunction()) {
-        *error = QStringLiteral("目标已存在，不能覆盖，请换一个新文件名");
-        return {};
-    }
-    return target;
+    return NewLocalDocument::destination(path, QStringLiteral(".fshandoff"), error);
 }
 
 QString writeNew(const QString &canonicalPath, const QJsonObject &document,
@@ -247,52 +215,6 @@ QString writeNew(const QString &canonicalPath, const QJsonObject &document,
     const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
     const auto checked = decode(bytes);
     if (!checked.error.isEmpty()) return checked.error;
-
-    QString stagingPath;
-    const auto cleanupStage = qScopeGuard([&stagingPath] {
-        if (!stagingPath.isEmpty()) QFile::remove(stagingPath);
-    });
-    {
-        QTemporaryFile staged(QFileInfo(path).absolutePath() + "/.firesystem-copy-XXXXXX");
-        if (!staged.open() || staged.write(bytes) != bytes.size() || !staged.flush())
-            return QStringLiteral("不能写入目标目录，未创建交接包");
-        const auto materialized = staged.fileName();
-        if (materialized.isEmpty()) return QStringLiteral("目标文件系统不能安全创建交接包");
-#ifndef Q_OS_WIN
-        if (::fsync(staged.handle()) != 0) return QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
-#endif
-        stagingPath = materialized;
-        // QTemporaryFile::close() keeps its native handle; only ending the
-        // writer's lifetime releases it before a Windows no-replace rename.
-        staged.setAutoRemove(false);
-    }
-    if (beforePublish) {
-        const auto denied = beforePublish();
-        if (!denied.isEmpty()) return denied;
-    }
-    const auto finalPath = newDestination(path, &reason);
-    if (finalPath.isEmpty()) return reason;
-    if (finalPath != path) return QStringLiteral("目标目录已变化，请重新选择");
-
-    // Publish fully written bytes in one no-clobber filesystem operation.
-    // Do not use QFile::rename's copy fallback or QSaveFile's replacement.
-#ifdef Q_OS_WIN
-    const auto src = QDir::toNativeSeparators(stagingPath), dst = QDir::toNativeSeparators(path);
-    const bool committed = MoveFileExW(reinterpret_cast<LPCWSTR>(src.utf16()),
-                                       reinterpret_cast<LPCWSTR>(dst.utf16()), MOVEFILE_WRITE_THROUGH) != 0;
-    if (committed) stagingPath.clear(); // Native move already removed the staging name.
-    const auto moveError = committed ? ERROR_SUCCESS : GetLastError();
-#else
-    const bool committed = ::link(QFile::encodeName(stagingPath).constData(), QFile::encodeName(path).constData()) == 0;
-#endif
-    if (committed) return {};
-    const QFileInfo collision(path);
-    if (collision.exists() || collision.isSymLink())
-        return QStringLiteral("目标已存在，不能覆盖，请换一个新文件名");
-#ifdef Q_OS_WIN
-    return QStringLiteral("不能安全写入新交接包；未覆盖任何文件（Windows 错误 %1）").arg(moveError);
-#else
-    return QStringLiteral("不能安全写入新交接包；未覆盖任何文件");
-#endif
+    return NewLocalDocument::publish(path, QStringLiteral(".fshandoff"), bytes, beforePublish);
 }
 } // namespace FireSystem::ProjectHandoff

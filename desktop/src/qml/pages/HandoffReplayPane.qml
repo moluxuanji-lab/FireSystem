@@ -11,6 +11,7 @@ SectionCard {
     required property var review
     required property bool stale
     signal revealRequested(Item item)
+    signal receiptRequested()
 
     readonly property var cases: review.replayCases || []
     readonly property var result: review.replay || ({})
@@ -128,6 +129,11 @@ SectionCard {
         objectName:"handoffReplayOutcome"; Layout.fillWidth:true
         kind:pane.stale || ["unknown","incompatible","unavailable"].includes(pane.status) ? "warning" : "info"
         text:pane.summary()
+    }
+    WorkbenchButton {
+        objectName:"handoffReplayGoToReceipt"
+        text:pane.t("双版本验收凭条")
+        onClicked:pane.receiptRequested()
     }
     Text {
         objectName:"handoffReplayCaseIdentity"

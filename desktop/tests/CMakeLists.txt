@@ -169,3 +169,9 @@ target_link_libraries(tst_handoff_replay PRIVATE FireSystemCore Qt6::Test)
 add_test(NAME tst_handoff_replay COMMAND tst_handoff_replay -o -,txt)
 add_test(NAME tst_handoff_replay_gui COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_handoff_replay_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/handoff_replay_gui")
+
+add_executable(tst_replay_receipt tst_replay_receipt.cpp)
+target_link_libraries(tst_replay_receipt PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_replay_receipt COMMAND tst_replay_receipt -o -,txt)
+add_test(NAME tst_replay_receipt_gui COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_replay_receipt_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/receipt_gui")

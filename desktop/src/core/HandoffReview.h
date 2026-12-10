@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProjectHandoff.h"
+#include "ReplayReceipt.h"
 
 #include <QFileSystemWatcher>
 #include <QObject>
@@ -21,6 +22,10 @@ public:
     void compare();
     void selectReplayCase(const QString &id);
     void replay();
+    QVariantMap saveReceipt(const QUrl &url);
+    void openReceipt(const QUrl &url);
+    void clearReceipt();
+    void verifyReceipt();
     void reset();
     void recheck();
 
@@ -40,6 +45,9 @@ private:
     QVariantList m_groups;
     QString m_error, m_replayCase;
     QVariantMap m_replay;
+    ReplayReceipt::Record m_receipt;
+    QString m_receiptPath, m_receiptError;
+    QVariantMap m_receiptCheck;
     bool m_compared = false, m_sameId = false;
 
     void startWatch();
@@ -47,5 +55,8 @@ private:
     void rejectChanged(Selected &s);
     bool readPair(std::array<ProjectHandoff::Bundle, sides> &snapshots);
     bool stillCurrent();
+    bool receiptStillCurrent();
+    bool exactReceiptSources(const QJsonObject &observation) const;
+    void invalidateReceiptCheck();
 };
 }

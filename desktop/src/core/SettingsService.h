@@ -169,6 +169,10 @@ public:
     Q_INVOKABLE void compareHandoffReviewFiles();
     Q_INVOKABLE void selectHandoffReplayCase(const QString &leftCaseId);
     Q_INVOKABLE void replayHandoffReviewCases();
+    Q_INVOKABLE QVariantMap saveHandoffReplayReceipt(const QUrl &url);
+    Q_INVOKABLE void openHandoffReplayReceipt(const QUrl &url);
+    Q_INVOKABLE void clearHandoffReplayReceipt();
+    Q_INVOKABLE void verifyHandoffReplayReceipt();
     QString activeInputMigrationVersion() const;
     bool exactInputMigrationVersion() const;
     Q_INVOKABLE QVariantMap previewInputMigration(const QString &input, const QString &nextId, const QString &nextPhysical);

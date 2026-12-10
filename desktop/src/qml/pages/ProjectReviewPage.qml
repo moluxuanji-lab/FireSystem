@@ -183,8 +183,21 @@ WorkbenchPage {
         service:page.service
         review:page.review
         stale:page.stale
+        onReceiptRequested:{
+            page.replayRevealTarget=receiptPane
+            revealReplay.restart()
+        }
         onRevealRequested:item=>{
             if(!page.stale) page.lastResult="replay"
+            page.replayRevealTarget=item
+            revealReplay.restart()
+        }
+    }
+    ReplayReceiptPane {
+        id:receiptPane
+        Layout.fillWidth:true
+        service:page.service; review:page.review
+        onRevealRequested:item=>{
             page.replayRevealTarget=item
             revealReplay.restart()
         }
