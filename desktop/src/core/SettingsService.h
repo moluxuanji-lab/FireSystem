@@ -178,6 +178,11 @@ public:
     Q_INVOKABLE QVariantMap inspectScenarioScan(const QVariantMap &document, const QString &caseId, const QString &timeText) const;
     Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
     Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
+    Q_INVOKABLE QVariantMap graphConnectionPorts(const QVariantMap &graph, const QString &group,
+                                                const QString &id) const;
+    Q_INVOKABLE QVariantMap replaceGraphConnection(const QVariantMap &graph, const QString &group,
+                                                   const QString &id, const QString &port,
+                                                   const QString &oldSource, const QString &newSource) const;
     Q_INVOKABLE QVariantMap simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const;
     Q_INVOKABLE QVariantMap exportWorkflowJournal(const QUrl &url, const QVariantMap &draft,
                                                  const QVariantList &samples) const;

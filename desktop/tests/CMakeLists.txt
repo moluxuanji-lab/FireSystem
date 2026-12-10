@@ -157,3 +157,9 @@ add_test(NAME tst_project_copy COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_project_copy_gui.py" --native "$<TARGET_FILE:tst_project_copy>")
 add_test(NAME tst_project_copy_gui COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_project_copy_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/handoff_gui")
+
+add_executable(tst_graph_connection tst_graph_connection.cpp)
+target_link_libraries(tst_graph_connection PRIVATE FireSystemCore Qt6::Test)
+add_test(NAME tst_graph_connection COMMAND tst_graph_connection -o -,txt)
+add_test(NAME tst_graph_connection_gui COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_graph_connection_gui.py" "$<TARGET_FILE:tst_settings_ui>" "${CMAKE_CURRENT_SOURCE_DIR}/graph_connection_gui")

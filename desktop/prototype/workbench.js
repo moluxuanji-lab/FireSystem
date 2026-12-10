@@ -155,8 +155,9 @@ function render(){
   const subtitle=page==='overview'?`<span${Object.hasOwn(projectTemplates,state.project)?'':' data-no-i18n'}>${esc(project().name)}</span><span class="middle-dot">·</span>${localTime(Date.now(),true)}<span class="middle-dot">·</span>模拟数据`:description;
   content.innerHTML=`<div class="canvas"><div class="crumb"><button class="crumb-link" data-go="${breadcrumbHome}">FireSystem</button>${icon('chevron',11)}${parent?parent+icon('chevron',11):''}<b aria-current="page">${title}</b></div>
   <div class="page-head"><div><div class="title-line"><h1>${title}</h1>${page==='overview'?`<span class="live-tag"><i></i>监控中</span>`:''}</div>${subtitle?`<p>${subtitle}</p>`:''}</div><div class="head-actions">${headingActions}</div></div>
-  <div id="page-body">${needsController?card('控制器',empty('当前项目未配置控制器。'),withNav('projects','项目选择')):pageViews[page]?pageViews[page]():['config','protocol','workflow'].includes(page)?window.PrototypeStudio.render(page,context()):window.PrototypeService.render(page,context())}</div></div>`;
+  <div id="page-body">${needsController?card('控制器',empty('当前项目未配置控制器。'),withNav('projects','项目选择')):pageViews[page]?pageViews[page]():page==='workflow'?window.PrototypeGraphRewire.layout(window.PrototypeStudio.render(page,context())):['config','protocol'].includes(page)?window.PrototypeStudio.render(page,context()):window.PrototypeService.render(page,context())}</div></div>`;
   if(['config','protocol','workflow'].includes(page))window.PrototypeStudio.bind(page,context());
+  if(page==='workflow')window.PrototypeGraphRewire.bind(content,context());
   if(page==='terminal'&&!needsController)window.PrototypeDebug.bind(debugContext());
   if(page==='project-handoff')window.PrototypeHandoffCopy.bind(content);
   if(!needsController&&servicePages.includes(page))window.PrototypeService.bind(page,context());

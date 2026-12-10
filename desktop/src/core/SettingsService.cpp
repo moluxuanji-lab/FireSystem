@@ -6,6 +6,7 @@
 #include "WorkflowPreview.h"
 #include "OfflineProject.h"
 #include "GraphPreview.h"
+#include "GraphConnection.h"
 #include "ScenarioBook.h"
 #include "ProjectHandoff.h"
 #include "InputMigration.h"
@@ -997,6 +998,24 @@ QVariantMap SettingsService::graphValidation(const QVariantMap &graph) const
     if(!pageAvailable(QStringLiteral("workflow")))return {{"ok",false},{"error",QStringLiteral("请先解锁工作台")}};
     const auto at=GraphPreview::error(QJsonObject::fromVariantMap(graph));return {{"ok",at.isEmpty()},{"location",at}};
 }
+QVariantMap SettingsService::graphConnectionPorts(const QVariantMap &graph, const QString &group,
+                                                 const QString &id) const
+{
+    if (!pageAvailable(QStringLiteral("graph-designer")))
+        return {{"ok", false}, {"error", QStringLiteral("workbench-locked")}};
+    return GraphConnection::inspect(QJsonObject::fromVariantMap(graph), group, id).toVariantMap();
+}
+
+QVariantMap SettingsService::replaceGraphConnection(const QVariantMap &graph, const QString &group,
+                                                    const QString &id, const QString &port,
+                                                    const QString &oldSource, const QString &newSource) const
+{
+    if (!pageAvailable(QStringLiteral("graph-designer")))
+        return {{"ok", false}, {"error", QStringLiteral("workbench-locked")}};
+    return GraphConnection::replace(QJsonObject::fromVariantMap(graph), group, id, port, oldSource, newSource)
+        .toVariantMap();
+}
+
 QVariantMap SettingsService::simulateWorkflow(const QVariantMap &draft, const QVariantList &samples) const
 {
     if (!pageAvailable(QStringLiteral("workflow")))
