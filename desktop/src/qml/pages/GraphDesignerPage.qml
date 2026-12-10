@@ -87,6 +87,7 @@ WorkbenchPage {
         if (rowPending) {
             closeLink("已有未提交的行，请先保存到草稿或放弃。", true); return
         }
+        if (!item) {closeLink("目标端口已变化或不支持，请重新选择。",true);return}
         const r=service.graphConnectionPorts(graph,item.group,item.id)
         if (!r.ok) { closeLink(linkError(r),true); return }
         const port=r.ports.find(p=>p.field===field)
@@ -95,12 +96,13 @@ WorkbenchPage {
         linkEdit={group:item.group,id:item.id,field:field,oldSource:port.oldSource,
                   sources:port.sources,epoch:linkProjectEpoch,project:linkProjectToken,
                   token:JSON.stringify(canonical(graph))}
-        Qt.callLater(function(){ if(page.linkEdit) page.reveal(connectionPane) })
+        Qt.callLater(function(){ if(page && page.linkEdit && connectionPane) page.reveal(connectionPane) })
     }
     function linkSourceAllowed(item) {
-        return !!linkEdit && item.group==="nodes" && linkEdit.sources.some(source=>source.id===item.id)
+        return !!linkEdit && !!item && item.group==="nodes" && linkEdit.sources.some(source=>source.id===item.id)
     }
     function chooseLinkSource(item) {
+        if (!linkEdit || !item) return
         if (!linkSourceAllowed(item)) {
             linkCandidate=""
             linkProblem=true
@@ -109,6 +111,15 @@ WorkbenchPage {
             return
         }
         linkProblem=false; linkNotice=""; linkCandidate=item.id
+    }
+    function finishLinkFeedback() {
+        Qt.callLater(function(){
+            if (page && !page.linkEdit && connectionNotice && connectionNotice.visible) page.reveal(connectionNotice)
+        })
+    }
+    function cancelLink() {
+        closeLink("已取消，连接未改变。",false)
+        finishLinkFeedback()
     }
     function confirmLink() {
         const edit=linkEdit
@@ -124,6 +135,7 @@ WorkbenchPage {
         result=null; notice=""; invalid=false
         const i=graph[edit.group].findIndex(v=>v.id===edit.id)
         if(i>=0)select(edit.group,i)
+        finishLinkFeedback()
         return true
     }
     readonly property var groups: ["inputs","outputs","flags","nodes","actions"]
@@ -319,7 +331,7 @@ WorkbenchPage {
             Text {
                 Layout.fillWidth:true;wrapMode:Text.Wrap;color:WorkbenchStyle.muted
                 text:page.linkEdit && !page.linkEdit.sources.length?page.t("没有可替换的已有条件。"):
-                    page.t("选择高亮的条件，或用下拉框。确认只改草稿，不会应用或连接设备。")
+                    page.t("选择高亮的条件或用下拉框。实线为当前草稿，虚线为本次预览。确认不会应用或连接设备。")
             }
             RowLayout {
                 Layout.fillWidth:true
@@ -327,19 +339,19 @@ WorkbenchPage {
                     id:sourceBox; objectName:"graphLinkSource"; Layout.fillWidth:true; Layout.minimumWidth:70
                     model:page.linkEdit?page.linkEdit.sources.map(source=>source.id):[]
                     currentIndex:page.linkCandidate?model.indexOf(page.linkCandidate):-1
-                    displayText:currentIndex<0?page.t("选择已有条件"):currentText
+                    displayText:page.linkCandidate||page.t("选择已有条件")
                     enabled:count>0
                     onActivated:i=>page.chooseLinkSource({group:"nodes",id:model[i]})
                 }
                 WorkbenchButton {objectName:"graphLinkConfirm";text:page.t("确认到草稿");primary:true
                     disabled:!page.linkCandidate||page.rowPending;onClicked:page.confirmLink()}
                 WorkbenchButton {objectName:"graphLinkCancel";text:page.t("取消")
-                    onClicked:page.closeLink("已取消，连接未改变。",false)}
+                    onClicked:page.cancelLink()}
             }
         }
         Text {Layout.fillWidth:true;visible:page.rowPending;color:WorkbenchStyle.muted;wrapMode:Text.Wrap
               text:page.t("先处理未提交的行，再更换图中连线。")}
-        Text {Layout.fillWidth:true;visible:page.linkNotice!=="";objectName:"graphLinkNotice"
+        Text {id:connectionNotice;Layout.fillWidth:true;visible:page.linkNotice!=="";objectName:"graphLinkNotice"
              wrapMode:Text.Wrap;color:page.linkProblem?WorkbenchStyle.danger:WorkbenchStyle.ink;text:page.linkNotice}
         Flickable {
             id:diagram; objectName:"graphCanvas"; Layout.fillWidth:true;Layout.preferredHeight:Math.min(290,Math.max(64,contentHeight))
@@ -377,7 +389,7 @@ WorkbenchPage {
             activeFocusOnTab:true
             Keys.onPressed:e=>{
                 if(page.linkEdit) {
-                    if(e.key===Qt.Key_Escape){page.closeLink("已取消，连接未改变。",false);e.accepted=true}
+                    if(e.key===Qt.Key_Escape){page.cancelLink();e.accepted=true}
                     return
                 }
                 let delta=0;if(e.key===Qt.Key_Left)delta=-1;else if(e.key===Qt.Key_Right)delta=1
@@ -388,18 +400,34 @@ WorkbenchPage {
             Canvas {
                 id:edges;width:diagram.contentWidth;height:diagram.contentHeight
                 Connections {target:diagram;function onItemsChanged(){edges.requestPaint()} function onColumnsChanged(){edges.requestPaint()} function onSelectedIndexChanged(){edges.requestPaint()}}
-                Connections {target:page;function onLinkEditChanged(){edges.requestPaint()}}
-                onPaint:{const c=getContext("2d");c.clearRect(0,0,width,height);const focus=diagram.selectedIndex
+                Connections {
+                    target:page
+                    function onLinkEditChanged(){edges.requestPaint()}
+                    function onLinkCandidateChanged(){edges.requestPaint()}
+                }
+                function paintConnection(c, from, to, port, color, thick, preview) {
+                    const portX=port==="a"?44:port==="b"?100:72
+                    const x1=diagram.xpos(from)+72,y1=diagram.ypos(from)+43
+                    const x2=diagram.xpos(to)+portX,y2=diagram.ypos(to)
+                    c.strokeStyle=color;c.fillStyle=color;c.lineWidth=thick
+                    c.setLineDash(preview?[5,3]:[])
+                    c.beginPath();c.moveTo(x1,y1);c.bezierCurveTo(x1,y1+25,x2,y2-24,x2,y2-4);c.stroke()
+                    c.beginPath();c.moveTo(x2,y2);c.lineTo(x2-4,y2-7);c.lineTo(x2+4,y2-7);c.closePath();c.fill()
+                }
+                onPaint:{
+                    const c=getContext("2d");c.clearRect(0,0,width,height);const focus=diagram.selectedIndex
                     if(focus<0||focus>=diagram.items.length)return
                     for(let i=0;i<diagram.items.length;i++)for(const edge of diagram.refs(i)){
                         const j=diagram.origin(edge.source);if(j<0||(i!==focus&&j!==focus))continue
-                        const portX=edge.port==="a"?44:edge.port==="b"?100:72
-                        const x1=diagram.xpos(j)+72,y1=diagram.ypos(j)+43,x2=diagram.xpos(i)+portX,y2=diagram.ypos(i)
-                        c.strokeStyle=i===focus?WorkbenchStyle.accent:WorkbenchStyle.muted;c.fillStyle=c.strokeStyle
-                        c.lineWidth=page.linkEdit&&i===focus&&page.linkEdit.field===edge.port?3:2
-                        c.beginPath();c.moveTo(x1,y1);c.bezierCurveTo(x1,y1+25,x2,y2-24,x2,y2-4);c.stroke()
-                        c.beginPath();c.moveTo(x2,y2);c.lineTo(x2-4,y2-7);c.lineTo(x2+4,y2-7);c.closePath();c.fill()
-                    }}
+                        const selectedPort=page.linkEdit&&i===focus&&page.linkEdit.field===edge.port
+                        edges.paintConnection(c,j,i,edge.port,i===focus&&!page.linkCandidate?WorkbenchStyle.accent:WorkbenchStyle.muted,
+                                              selectedPort?3:2,false)
+                    }
+                    if(page.linkEdit&&page.linkCandidate){
+                        const source=diagram.origin(page.linkCandidate)
+                        if(source>=0)edges.paintConnection(c,source,focus,page.linkEdit.field,WorkbenchStyle.accent,3,true)
+                    }
+                }
             }
             Repeater {
                 id:cards; model:diagram.items

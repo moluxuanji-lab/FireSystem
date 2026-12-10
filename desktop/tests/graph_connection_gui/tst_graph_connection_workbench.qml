@@ -53,6 +53,9 @@ TestCase {
         verify(svc.exportIssuedLicenseToFile(lic,"years",1,""))
         verify(svc.importLicenseFromFile(lic))
         tryCompare(svc,"unlocked",true)
+        // The license confirmation banner overlays the right side of a narrow
+        // workbench for 3.2s. The user would click once it is gone.
+        wait(3300)
         const project=JSON.parse(JSON.stringify(svc.activeOfflineProject))
         project.projectId="graph-link-gui"
         project.name="区间通风模拟"
@@ -66,18 +69,36 @@ TestCase {
 
     function click(o,name) {
         const i=child(o.page,name)
-        o.page.reveal(i)
-        waitForRendering(o.win.contentItem)
-        verify(i.visible&&i.enabled,name+" not operable")
+        // Model-driven sections can change height on the first rendered
+        // frame. Scroll as needed and prove the pointer target is on-screen.
+        const onScreen=()=>{
+            const p=i.mapToItem(o.page,i.width/2,i.height/2)
+            return p.x>=0&&p.x<o.page.width&&p.y>=4&&p.y<o.page.height-4
+        }
+        for(let attempt=0;attempt<3&&!onScreen();++attempt){
+            o.page.reveal(i)
+            waitForRendering(o.win.contentItem)
+            wait(45)
+        }
+        verify(i.visible&&i.enabled&&onScreen(),name+" is not in the viewport")
         mouseClick(i,Math.floor(i.width/2),Math.floor(i.height/2))
         wait(20)
     }
 
     function stable(page) { return JSON.stringify(page.canonical(page.graph)) }
 
+    function capture(o, label) {
+        const folder=SettingsTestFactory.evidenceDir()
+        if(!folder)return
+        waitForRendering(o.win.contentItem)
+        const screenshot=grabImage(o.win.contentItem)
+        screenshot.save(folder+"/"+label+".png")
+    }
+
     function test_typed_preview_cancel_and_commit() {
         const o=open(),p=o.page
         const original=stable(p),applied=o.svc.activeProjectDigest
+        o.svc.setTheme("dark")
         click(o,"graphCard-nodes-qualified")
         click(o,"graphLinkPort-b")
         const identity=child(p,"graphLinkIdentity")
@@ -88,8 +109,16 @@ TestCase {
         compare(child(p,"graphLinkSource").model.length,2)
         click(o,"graphCard-nodes-permitBeta")
         compare(p.linkCandidate,"permitBeta")
+        if(SettingsTestFactory.evidenceDir()) {
+            p.reveal(child(p,"graphLinkIdentity"))
+            capture(o,"rewire-preview-dark-720x500")
+        }
         compare(stable(p),original)
         compare(o.svc.activeProjectDigest,applied)
+        click(o,"graphCard-nodes-held")
+        compare(p.linkCandidate,"")
+        verify(!child(p,"graphLinkConfirm").enabled)
+        verify(child(p,"graphLinkNotice").text.includes("后续条件"))
         click(o,"graphLinkCancel")
         compare(stable(p),original)
         compare(p.linkEdit,null)
@@ -160,17 +189,35 @@ TestCase {
     function test_draft_then_explicit_apply() {
         const o=open(),p=o.page
         const initial=o.svc.activeProjectDigest
+        o.svc.setTheme("light")
+        if(SettingsTestFactory.evidenceDir()) {
+            o.win.width=1280;o.win.height=780
+        }
         click(o,"graphCard-nodes-qualified")
         click(o,"graphLinkPort-a")
         const picker=child(p,"graphLinkSource")
         verify(picker.enabled)
-        click(o,"graphCard-nodes-permitBeta")
-        compare(p.linkCandidate,"permitBeta")
-        click(o,"graphLinkConfirm")
+        compare(p.linkCandidate,"")
+        verify(picker.displayText.includes("选择已有条件"))
+        verify(!child(p,"graphLinkConfirm").enabled)
+        p.reveal(picker);waitForRendering(o.win.contentItem)
+        picker.forceActiveFocus(Qt.TabFocusReason)
+        verify(picker.activeFocus)
+        keyClick(Qt.Key_Space)
+        tryVerify(()=>picker.popup.visible)
+        keyClick(Qt.Key_End)
+        keyClick(Qt.Key_Return)
+        tryCompare(p,"linkCandidate","permitBeta")
+        const accept=child(p,"graphLinkConfirm")
+        accept.forceActiveFocus(Qt.TabFocusReason)
+        verify(accept.activeFocus)
+        keyClick(Qt.Key_Space)
+        tryCompare(p,"linkEdit",null)
         compare(p.graph.nodes[3].a,"permitBeta")
         compare(p.graph.nodes[3].b,"permitAlpha")
         compare(o.svc.activeProjectDigest,initial)
         compare(o.svc.activeOfflineProject.workflow.nodes[3].a,"signal")
+        capture(o,"rewire-draft-light-1280x780")
         click(o,"graphApply")
         compare(o.svc.activeOfflineProject.workflow.nodes[3].a,"permitBeta")
         verify(o.svc.activeProjectDigest!==initial)
