@@ -33,6 +33,8 @@ class SettingsService : public QObject
     Q_PROPERTY(QVariantMap maintenanceTools READ maintenanceTools NOTIFY virtualBenchChanged)
     Q_PROPERTY(QVariantMap virtualBench READ virtualBench NOTIFY virtualBenchChanged)
     Q_PROPERTY(QString activeProjectDigest READ activeProjectDigest NOTIFY offlineProjectChanged)
+    Q_PROPERTY(QString activeInputMigrationVersion READ activeInputMigrationVersion NOTIFY offlineProjectChanged)
+    Q_PROPERTY(bool exactInputMigrationVersion READ exactInputMigrationVersion NOTIFY offlineProjectChanged)
     Q_PROPERTY(int draftEpoch READ draftEpoch NOTIFY offlineProjectChanged)
     Q_PROPERTY(QVariantMap activeOfflineProject READ activeOfflineProject NOTIFY offlineProjectChanged)
     Q_PROPERTY(QObject *i18n READ i18n CONSTANT)
@@ -155,6 +157,13 @@ public:
     Q_INVOKABLE QVariantMap inspectProjectHandoff(const QUrl &url);
     Q_INVOKABLE QVariantMap importProjectHandoff(const QString &token);
     Q_INVOKABLE void cancelProjectHandoff();
+    QString activeInputMigrationVersion() const;
+    bool exactInputMigrationVersion() const;
+    Q_INVOKABLE QVariantMap previewInputMigration(const QString &input, const QString &nextId, const QString &nextPhysical);
+    Q_INVOKABLE QVariantMap commitInputMigration(const QString &token);
+    Q_INVOKABLE void cancelInputMigration();
+    Q_INVOKABLE QVariantList inputMigrationHistory() const;
+    Q_INVOKABLE QVariantMap reopenInputMigration(const QString &token, bool before);
     Q_INVOKABLE QVariantMap runScenarioBook(const QVariantMap &document, const QString &caseId) const;
     Q_INVOKABLE QVariantMap simulateGraph(const QVariantMap &graph,const QVariantList &samples,int endMs) const;
     Q_INVOKABLE QVariantMap graphValidation(const QVariantMap &graph) const;
@@ -222,11 +231,19 @@ signals:
     void toastRequested(const QString &message, const QString &kind);
 
 private:
-    QString scenarioBookPath(const QString &projectId) const;
+    QString scenarioBookPath(const QJsonObject &project) const;
+    QJsonObject loadScenarioStorage(const QJsonObject &project) const;
+    QString inputMigrationPath(const QString &token) const;
     QStringList handoffDrafts() const;
     QVariantMap handoffExportData() const;
     QString handoffConflict(const QJsonObject &project, const QJsonObject &book, bool *sameStored) const;
-    void publishProject(const QJsonObject &data, const QString &consumedDomain);
+    void publishProject(const QJsonObject &data, const QString &consumedDomain, const QString &scenarioRevision = {});
+    struct InputMigrationCheck {
+        QString token, projectSha256, bookSha256, revision, input, nextId, nextPhysical;
+    };
+    std::optional<InputMigrationCheck> m_inputMigrationCheck;
+    QString m_scenarioRevision, m_scenarioRevisionProjectSha;
+    QJsonObject m_scenarioInheritedBook;
     struct HandoffCheck {
         QString token;
         QString path;

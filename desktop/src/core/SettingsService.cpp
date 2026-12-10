@@ -7,6 +7,7 @@
 #include "GraphPreview.h"
 #include "ScenarioBook.h"
 #include "ProjectHandoff.h"
+#include "InputMigration.h"
 
 #include <QJsonArray>
 
@@ -65,6 +66,7 @@ constexpr PageEntry pages[] = {
     {"graph-designer","可编程流程图","flow","engineering"},
     {"scenario-book","验收工况","log","engineering"},
     {"project-handoff","工程交接","folder","engineering"},
+    {"input-migration","输入迁移","folder","engineering"},
     {"maintenance", "维护工具", "settings", ""},
     {"controls", "控制与气瓶", "bottle", "maintenance"},
     {"upgrade", "固件升级", "up", "maintenance"},
@@ -360,12 +362,21 @@ QVariantMap SettingsService::replaceProject(const QJsonObject &data,const QStrin
 {
     if (!pageAvailable(QStringLiteral("config"))) return {{"ok", false}, {"error", QStringLiteral("请先解锁工作台")}};
     const auto reason=OfflineProject::error(data);if(!reason.isEmpty())return {{"ok",false},{"error",reason}};
-    publishProject(data, consumedDomain);
+    const auto keep = !consumedDomain.isEmpty() && data["projectId"] == m_activeProject["projectId"];
+    publishProject(data, consumedDomain, keep ? m_scenarioRevision : QString());
     return {{"ok", true}};
 }
 
-void SettingsService::publishProject(const QJsonObject &data,const QString &consumedDomain)
+void SettingsService::publishProject(const QJsonObject &data, const QString &consumedDomain, const QString &scenarioRevision)
 {
+    m_inputMigrationCheck.reset();
+    const auto inherited = !consumedDomain.isEmpty() && !scenarioRevision.isEmpty()
+        && scenarioRevision == m_scenarioRevision ? loadScenarioStorage(m_activeProject) : QJsonObject();
+    m_scenarioInheritedBook = inherited["ok"].toBool() ? inherited["document"].toObject() : QJsonObject();
+    if (scenarioRevision.isEmpty()) m_scenarioRevisionProjectSha.clear();
+    else if (consumedDomain.isEmpty() || scenarioRevision != m_scenarioRevision)
+        m_scenarioRevisionProjectSha = ScenarioBook::digest(data);
+    m_scenarioRevision = scenarioRevision;
     if(consumedDomain.isEmpty()){++m_draftEpoch;m_uiDrafts.clear();}
     else m_uiDrafts.remove(consumedDomain);
     m_activeProject=data;
@@ -428,10 +439,40 @@ QVariantMap SettingsService::exportVirtualJournal(const QUrl &url) const
     return {{"ok",true}};
 }
 
-QString SettingsService::scenarioBookPath(const QString &projectId) const
+QString SettingsService::inputMigrationPath(const QString &token) const
 {
-    const auto prefix = ScenarioBook::digest(QJsonObject{{"projectId", projectId}});
+    return QDir(m_storageDir).filePath(QStringLiteral("input-migrations/input-migration-%1.fsmigration").arg(token));
+}
+
+QString SettingsService::scenarioBookPath(const QJsonObject &project) const
+{
+    if (!m_scenarioRevision.isEmpty() && project == m_activeProject)
+        return QDir(m_storageDir).filePath(QStringLiteral("scenario-migration-%1-%2.json")
+                                                  .arg(m_scenarioRevision, ScenarioBook::digest(project)));
+    const auto prefix = ScenarioBook::digest(QJsonObject{{"projectId", project["projectId"]}});
     return QDir(m_storageDir).filePath(QStringLiteral("scenario-book-%1.json").arg(prefix));
+}
+
+QJsonObject SettingsService::loadScenarioStorage(const QJsonObject &project) const
+{
+    const auto path = scenarioBookPath(project);
+    const QFileInfo entry(path);
+    if (m_scenarioRevision.isEmpty() || project != m_activeProject)
+        return ScenarioBook::load(path, project["projectId"].toString());
+    if (entry.isSymLink())
+        return {{"ok", false}, {"error", QStringLiteral("迁移工况存档不能是链接")}};
+    if (entry.exists()) {
+        const auto result = ScenarioBook::load(path, project["projectId"].toString());
+        if (result["ok"].toBool() && result["document"].toObject()["scope"] != ProjectHandoff::scope(project))
+            return {{"ok", false}, {"error", QStringLiteral("迁移工况存档与当前版本不匹配")}};
+        return result;
+    }
+    if (!m_scenarioInheritedBook.isEmpty())
+        return {{"ok", true}, {"document", m_scenarioInheritedBook}};
+    const auto record = InputMigration::read(inputMigrationPath(m_scenarioRevision.left(36)));
+    if (!record.error.isEmpty()) return {{"ok", false}, {"error", record.error}};
+    const auto book = m_scenarioRevision.endsWith("-before") ? record.beforeBook : record.afterBook;
+    return {{"ok", true}, {"document", book}};
 }
 
 QVariantMap SettingsService::scenarioContext() const
@@ -472,8 +513,7 @@ QVariantMap SettingsService::loadScenarioBook() const
 {
     if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
     const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
-    const auto id = project["projectId"].toString();
-    auto result = ScenarioBook::load(scenarioBookPath(id), id).toVariantMap();
+    auto result = loadScenarioStorage(project).toVariantMap();
     if (result.value("ok").toBool()) {
         auto doc = result.value("document").toMap();
         result["binding"] = bookBinding(QJsonObject::fromVariantMap(doc), project);
@@ -487,10 +527,10 @@ QVariantMap SettingsService::saveScenarioBook(const QVariantMap &document, bool 
 {
     if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
     const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
-    const auto id = project["projectId"].toString(), path = scenarioBookPath(id);
+    const auto id = project["projectId"].toString(), path = scenarioBookPath(project);
     QLockFile lock(path + ".lock");
     if (!lock.tryLock(0)) return handoffError(QStringLiteral("另一个操作正在保存工况，或存档不可写"));
-    const auto existing = ScenarioBook::load(path, id);
+    const auto existing = loadScenarioStorage(project);
     if (!existing["ok"].toBool()) return handoffError(existing["error"].toString());
     const auto state = bookBinding(existing["document"].toObject(), project);
     auto book = QJsonObject::fromVariantMap(document);
@@ -535,8 +575,7 @@ QVariantMap SettingsService::handoffExportData() const
     if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
     const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
     if (const auto reason = OfflineProject::error(project); !reason.isEmpty()) return handoffError(reason);
-    const auto id = project["projectId"].toString();
-    const auto saved = ScenarioBook::load(scenarioBookPath(id),id);
+    const auto saved = loadScenarioStorage(project);
     if (!saved["ok"].toBool()) return handoffError(saved["error"].toString());
     const auto book = saved["document"].toObject();
     auto result = handoffSummary(project, book);
@@ -582,8 +621,7 @@ QString SettingsService::handoffConflict(const QJsonObject &project, const QJson
     const auto current = QJsonObject::fromVariantMap(activeOfflineProject());
     if (current["projectId"] == project["projectId"] && current != project)
         return QStringLiteral("当前打开了同标识的不同工程版本，不能覆盖");
-    const auto id = project["projectId"].toString();
-    const auto stored = ScenarioBook::load(scenarioBookPath(id),id);
+    const auto stored = loadScenarioStorage(project);
     if (!stored["ok"].toBool()) return QStringLiteral("现有本机工况无法读取，未覆盖：%1").arg(stored["error"].toString());
     const auto local = stored["document"].toObject();
     if (bookBinding(local, project) == "empty") return {}; // No local definitions, history or known owner to replace.
@@ -630,7 +668,7 @@ QVariantMap SettingsService::importProjectHandoff(const QString &token)
     const auto bundle = ProjectHandoff::read(check.path);
     if (!bundle.error.isEmpty() || bundle.fileSha256 != check.fileSha256)
         return handoffError(QStringLiteral("检查后的文件已变更或无法读取，请重新检查；当前工程未改动"));
-    const auto id = bundle.project["projectId"].toString(), path = scenarioBookPath(id);
+    const auto id = bundle.project["projectId"].toString(), path = scenarioBookPath(bundle.project);
     QLockFile lock(path + ".lock");
     if (!lock.tryLock(0)) return handoffError(QStringLiteral("工况存档正忙或不可写，当前工程未改动"));
     bool same = false;
@@ -642,11 +680,130 @@ QVariantMap SettingsService::importProjectHandoff(const QString &token)
     }
     // Published in memory only after the one atomic disk update, with no second
     // fallible file write. The original package remains the reopenable project.
-    publishProject(bundle.project, {});
+    const auto revision = bundle.project == m_activeProject ? m_scenarioRevision : QString();
+    publishProject(bundle.project, {}, revision);
     auto result = handoffSummary(bundle.project, bundle.book);
     result["ok"] = true;
     result["sameStored"] = same;
     return result;
+}
+
+QVariantMap SettingsService::previewInputMigration(const QString &input, const QString &nextId, const QString &nextPhysical)
+{
+    m_inputMigrationCheck.reset();
+    if (!unlocked()) return handoffError(QStringLiteral("请先解锁工作台"));
+    auto source = handoffExportData();
+    if (!source["ok"].toBool()) return handoffError(source["error"].toString());
+    const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
+    const auto stored = loadScenarioStorage(project);
+    if (!stored["ok"].toBool()) return handoffError(stored["error"].toString());
+    const auto book = stored["document"].toObject();
+    if (const auto binding = bookBinding(book, project); binding != "empty" && binding != "current")
+        return handoffError(QStringLiteral("请先核对并绑定当前工程版本的工况"));
+    const auto plan = InputMigration::plan(project, book, input, nextId, nextPhysical);
+    if (!plan.error.isEmpty()) return handoffError(plan.error);
+
+    const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_inputMigrationCheck = InputMigrationCheck{token, ScenarioBook::digest(project), ScenarioBook::digest(book),
+                                                m_scenarioRevision, input, nextId, nextPhysical};
+    auto result = handoffSummary(plan.project, plan.book);
+    result["ok"] = true;
+    result["token"] = token;
+    result["impacts"] = plan.impacts.toVariantList();
+    result["fromProjectSha256"] = m_inputMigrationCheck->projectSha256;
+    return result;
+}
+
+QVariantMap SettingsService::commitInputMigration(const QString &token)
+{
+    if (!unlocked() || !m_inputMigrationCheck || token != m_inputMigrationCheck->token)
+        return handoffError(QStringLiteral("没有有效的迁移预览，请重新检查"));
+    const auto reviewed = *m_inputMigrationCheck;
+    m_inputMigrationCheck.reset();
+    const auto project = QJsonObject::fromVariantMap(activeOfflineProject());
+    if (m_scenarioRevision != reviewed.revision || ScenarioBook::digest(project) != reviewed.projectSha256)
+        return handoffError(QStringLiteral("源工程已经变化，请重新检查"));
+    const auto drafts = handoffDrafts();
+    if (!drafts.isEmpty())
+        return handoffError(QStringLiteral("还有未处理的编辑：%1，源工程未改动").arg(drafts.join(QStringLiteral("、"))));
+
+    QLockFile storeLock(QDir(m_storageDir).filePath(QStringLiteral("input-migration-store.lock")));
+    QLockFile sourceLock(scenarioBookPath(project) + ".lock");
+    if (!storeLock.tryLock(0) || !sourceLock.tryLock(0))
+        return handoffError(QStringLiteral("迁移存档正忙或不可写，源工程未改动"));
+    const auto original = loadScenarioStorage(project);
+    if (!original["ok"].toBool()) return handoffError(original["error"].toString());
+    const auto book = original["document"].toObject();
+    if (ScenarioBook::digest(book) != reviewed.bookSha256)
+        return handoffError(QStringLiteral("预览后源工况或报告已变化，请重新检查；源工程未改动"));
+    const auto plan = InputMigration::plan(project, book, reviewed.input, reviewed.nextId, reviewed.nextPhysical);
+    if (!plan.error.isEmpty()) return handoffError(plan.error);
+    const auto document = InputMigration::checkpoint(project, book, plan, reviewed.input, reviewed.nextId, reviewed.nextPhysical);
+    const auto target = inputMigrationPath(token);
+    const auto directory = QFileInfo(target).absolutePath();
+    if (!QDir(m_storageDir).mkpath(QStringLiteral("input-migrations")) || QFileInfo(directory).isSymLink())
+        return handoffError(QStringLiteral("无法创建本机迁移存档目录，源工程未改动"));
+    const auto error = InputMigration::save(target, document);
+    if (!error.isEmpty()) return handoffError(error);
+    // Both intact snapshots are now durable. Original project/legacy book
+    // are never replaced; the active version gets a fresh scenario namespace.
+    publishProject(plan.project, {}, token + "-after");
+    return {{"ok", true}, {"token", token}};
+}
+
+void SettingsService::cancelInputMigration()
+{
+    m_inputMigrationCheck.reset();
+}
+
+QString SettingsService::activeInputMigrationVersion() const
+{
+    if (!unlocked()) return {};
+    return m_scenarioRevision;
+}
+
+bool SettingsService::exactInputMigrationVersion() const
+{
+    return !activeInputMigrationVersion().isEmpty() && m_scenarioRevisionProjectSha == ScenarioBook::digest(m_activeProject);
+}
+
+QVariantList SettingsService::inputMigrationHistory() const
+{
+    QVariantList history;
+    if (!unlocked()) return history;
+    const auto files = QDir(QDir(m_storageDir).filePath(QStringLiteral("input-migrations"))).entryList({"input-migration-*.fsmigration"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+    constexpr qsizetype visibleLimit = 24;
+    for (qsizetype index = 0; index < files.size() && index < visibleLimit; ++index) {
+        const auto token = files.at(index).mid(16, 36);
+        if (!InputMigration::validToken(token)) continue;
+        // The list exposes stable IDs. Opening validates the exact file and
+        // both snapshots again; invalid files never open even if listed.
+        const auto item = InputMigration::read(inputMigrationPath(token));
+        if (!item.error.isEmpty()) continue;
+        const auto fromId = item.selection["input"].toString();
+        QString oldPhysical;
+        for (const auto &entry : item.before["workflow"].toObject()["inputs"].toArray()) {
+            if (entry.toObject()["id"] == fromId) oldPhysical = entry.toObject()["physical"].toString();
+        }
+        history.append(QVariantMap{{"token",token},{"utc",item.utc},{"name",item.before["name"].toString()},
+            {"fromId",fromId},{"fromPhysical",oldPhysical},{"toId",item.selection["nextId"].toString()},
+            {"toPhysical",item.selection["nextPhysical"].toString()},
+            {"beforeSha256",ScenarioBook::digest(item.before)},{"afterSha256",ScenarioBook::digest(item.after)}});
+    }
+    return history;
+}
+
+QVariantMap SettingsService::reopenInputMigration(const QString &token, bool before)
+{
+    if (!unlocked() || !InputMigration::validToken(token))
+        return handoffError(QStringLiteral("需要选择有效的本机迁移记录"));
+    const auto drafts = handoffDrafts();
+    if (!drafts.isEmpty())
+        return handoffError(QStringLiteral("请先处理未保存的内容：%1").arg(drafts.join(QStringLiteral("、"))));
+    const auto item = InputMigration::read(inputMigrationPath(token));
+    if (!item.error.isEmpty()) return handoffError(item.error);
+    publishProject(before ? item.before : item.after, {}, token + (before ? "-before" : "-after"));
+    return {{"ok", true}};
 }
 
 void SettingsService::cancelProjectHandoff()
@@ -776,6 +933,10 @@ void SettingsService::navigateTo(const QString &page)
 void SettingsService::refreshAccessAndClearTransients()
 {
     m_handoffCheck.reset();
+    m_inputMigrationCheck.reset();
+    m_scenarioRevision.clear();
+    m_scenarioRevisionProjectSha.clear();
+    m_scenarioInheritedBook = {};
     m_virtualBench.close();m_registeredTools.reset();emit virtualBenchChanged();
     ++m_draftEpoch;m_uiDrafts.clear();m_activeProject = {};
     emit offlineProjectChanged();
